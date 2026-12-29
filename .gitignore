@@ -1,0 +1,19 @@
+Library/
+Temp/
+Obj/
+obj/
+Logs/
+UserSettings/
+Build/
+*.csproj
+*.sln
+BuildReady/
+BuildNext/
+BuildOld/
+.DS_Store
+# 由 Import.People / Import.Street 自动生成
+Assets/Resources/People*
+Assets/Resources/Clips*
+Assets/Resources/Street*
+# macOS 自带语音，不能公开分发；没有它们游戏照常运行
+Assets/Resources/v_*.wav*
