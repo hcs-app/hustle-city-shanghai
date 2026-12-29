@@ -32,14 +32,15 @@ public partial class World
     /// 着色器的全局贴图不算“有人用”，自己留着引用，清理旧街区时才不会被误删
     Texture2D ground, glow, farWater; Texture2D Hold(string n, Texture2D t) { if (n == "_Ground") ground = t; else if (n == "_CityLight") glow = t; else farWater = t; return t; }
     /// 换上这一块：把它的地面和灯光交给着色器
-    public void Show() { Shader.SetGlobalTexture("_Ground", ground); Shader.SetGlobalTexture("_CityLight", glow); Shader.SetGlobalTexture("_FarWater", farWater); Shader.SetGlobalVector("_CityRect", new Vector4(RX, RZ, Size, 0)); }
+    public void Show() { Shader.SetGlobalTexture("_Ground", ground); Shader.SetGlobalTexture("_CityLight", glow); Shader.SetGlobalTexture("_DeckLight", high); Shader.SetGlobalTexture("_FarWater", farWater); Shader.SetGlobalVector("_CityRect", new Vector4(RX, RZ, Size, 0)); }
     public World(City city, Transform r) { c = city; root = r; }
     /// 分步搭，一帧做一步，免得卡
     readonly System.Diagnostics.Stopwatch lap = new System.Diagnostics.Stopwatch(); bool Long() => lap.ElapsedMilliseconds > 5; public bool rush; // rush：一口气搭完，不等下一帧
+    readonly Batch bikes = new Batch(40), near = new Batch(24), wide = new Batch(64), paint = new Batch(64);
     public IEnumerator<string> Steps()
     {
-        lap.Restart(); foreach (int _ in Houses()) { yield return "楼"; lap.Restart(); } yield return "楼"; lap.Restart(); foreach (int _ in Streets()) { yield return "路"; lap.Restart(); } yield return "路"; lap.Restart(); foreach (int _ in Shops()) { yield return "店"; lap.Restart(); } yield return "店"; lap.Restart(); foreach (int _ in Extras()) { yield return "杂物"; lap.Restart(); } yield return "杂物"; Skyline(); foreach (var s in solids) if (s.z < 0.45f) c.Block(new Vector2(s.x, s.y), s.z); yield return "远景";
-        if (Real) Finish(); yield return "细节"; foreach (int _ in Ground()) yield return "地面"; yield return "地面"; var pg = props.Make("Props", root); if (Real) Age(pg); yield return "小物"; if (hole.Count > 0) marks.Cull(q => q.y > 0 && q.y < 0.032f && c.Open(new Vector2(q.x, q.z))); var m = marks.Make("Marks", root); foreach (var t in m.GetComponentsInChildren<Transform>()) t.gameObject.layer = 4; yield return "标线"; foreach (int _ in Map()) yield return "地图"; yield return "地图";
+        lap.Restart(); foreach (int _ in Houses()) { yield return "楼"; lap.Restart(); } yield return "楼"; lap.Restart(); foreach (int _ in Streets()) { yield return "路"; lap.Restart(); } yield return "路"; lap.Restart(); foreach (int _ in Shops()) { yield return "店"; lap.Restart(); } yield return "店"; lap.Restart(); foreach (int _ in Extras()) { yield return "杂物"; lap.Restart(); } yield return "杂物"; foreach (int _ in bikes.Build("Parked", root, 8)) yield return "停车"; Skyline(); foreach (var s in solids) if (s.z < 0.45f) c.Block(new Vector2(s.x, s.y), s.z); yield return "远景";
+        if (Real) { Finish(); yield return "细节"; foreach (int _ in near.Add(fine, 0.9f)) yield return "合并"; foreach (int _ in near.Build("Fine", root, 12)) yield return "合并"; } foreach (int _ in Ground()) yield return "地面"; yield return "地面"; foreach (int _ in wide.Add(props, Real ? 0.9f : 0)) yield return "小物"; foreach (int _ in wide.Build("Props", root, 0)) yield return "小物"; if (hole.Count > 0) marks.Cull(q => q.y > 0 && q.y < 0.032f && c.Open(new Vector2(q.x, q.z))); foreach (int _ in paint.Add(marks, 0)) yield return "标线"; foreach (int _ in paint.Build("Marks", root, 4, false)) yield return "标线"; foreach (int _ in Map()) yield return "地图"; yield return "地图";
     }
 
     void Glow(Vector2 p, Color col, float power, float radius)
@@ -54,14 +55,15 @@ public partial class World
         var w = new Walls(); var shopSides = new HashSet<(House, int)>(); Material tile = Models.Mat("6B3A2C", 0.18f), tile2 = Models.Mat("4A4744", 0.18f), flat = Models.Mat("3A3B3E", 0.1f), rim = Models.Mat("8A8580", 0.15f), dark = Models.Mat("25272A", 0.2f), ac = Models.Mat("C9CBC8", 0.3f), pipe = Models.Mat("77736C", 0.3f);
         foreach (var h in c.houses)
         {
-            if (Long()) yield return 0; if (h.kind == 9) continue; var C = new Vector2(h.x, h.z); Seed(C); float seed = Rnd(0, 1); float u = Rnd(0, 40); bool inPlay = City.Index(C) >= 0; bool gable = h.h < 13 && Mathf.Min(h.w, h.d) < 15 && h.h > 4; float H = Mathf.Max(3.4f, h.h);
-            for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); float W = s < 2 ? h.d : h.w, D = s < 2 ? h.w : h.d; bool shop = c.shops.Any(q => q.street && (q.wall - C - n * D / 2).sqrMagnitude < W * W / 3 && Vector2.Dot(q.n, n) > 0.9f); if (Real && inPlay && H < 40 && (C - c.dealer.at).magnitude < Zone) { Side(h, C, n, W, D, H, seed); if (H > 14) Slab(props, rim, C + n * (D / 2 + 0.12f), H - 0.15f, n, W + 0.3f, 0.5f, 0.35f); continue; } w.Quad(U(C + n * D / 2), U(n), W, 0, H, new Color(seed, H / 600, shop ? 1 : 0, 1), u); u += W;
-                if (!inPlay || H > 45) continue; var along = new Vector2(-n.y, n.x);
+            if (Long()) yield return 0; if (h.kind == 9) continue; var C = new Vector2(h.x, h.z); Seed(C); float seed = Rnd(0, 1); float u = Rnd(0, 40); bool inPlay = City.Index(C) >= 0; bool gable = h.h < 13 && Mathf.Min(h.w, h.d) < 15 && h.h > 4; float H = Mathf.Max(3.4f, h.h); bool pal = Real && Waterfront(h); if (pal) { gable = false; Palace(h, w, H, inPlay); }
+            if (!pal)
+            for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); float W = s < 2 ? h.d : h.w, D = s < 2 ? h.w : h.d; bool shop = c.shops.Any(q => q.street && (q.wall - C - n * D / 2).sqrMagnitude < W * W / 3 && Vector2.Dot(q.n, n) > 0.9f); if (Real && inPlay && H < 40 && (C - c.dealer.at).magnitude < Zone) { Side(h, C, n, W, D, H, seed); if (H > 14) Slab(props, rim, C + n * (D / 2 + 0.12f), H - 0.15f, n, W + 0.3f, 0.5f, 0.35f); continue; } w.Quad(U(C + n * D / 2), U(n), W, 0, H, new Color(seed, H / 600, shop ? 1 : 0, 1), u); float ua = u; u += W;
+                if (!inPlay || H > 45) continue; if (Real && H <= 42) { Dress(C, n, W, D, H, seed, ua, shop); if (H > 14) Slab(props, rim, C + n * (D / 2 + 0.12f), H - 0.15f, n, W + 0.3f, 0.5f, 0.35f); continue; } var along = new Vector2(-n.y, n.x);
                 // 空调外机、落水管
                 for (float q = 2; q < W - 1; q += Rnd(2.6f, 5)) for (float y = shop ? 5.2f : 3.4f; y < H - 1.5f; y += 3.1f) if (rng.NextDouble() < 0.30) Slab(props, ac, C + n * (D / 2 + 0.2f) + along * (q - W / 2), y, n, 0.8f, 0.56f, 0.34f);
                 if (rng.NextDouble() < 0.6) { var p = C + n * (D / 2 + 0.07f) + along * (W / 2 - 0.3f); props.Rod(pipe, U(p, 0), U(p, H), 0.055f, -1, 6); }
                 if (H > 14) Slab(props, rim, C + n * (D / 2 + 0.12f), H - 0.15f, n, W + 0.3f, 0.5f, 0.35f); }
-            if (!(Real && inPlay && H < 40 && (C - c.dealer.at).magnitude < Zone)) Relief(h, H, inPlay);
+            if (!pal && !(Real && inPlay && H < 40 && (C - c.dealer.at).magnitude < Zone)) Relief(h, H, inPlay);
             Vector3 P(float a, float b, float y) => U(h.World(a, b), y); float hw = h.w / 2 + (gable ? 0.45f : 0), hd = h.d / 2 + (gable ? 0.45f : 0);
             if (gable)
             {
@@ -71,7 +73,7 @@ public partial class World
             }
             else { props.Poly(flat, P(-hw, -hd, H), P(-hw, hd, H), P(hw, hd, H), P(hw, -hd, H)); if (H > 16) for (int k = 0; k < 2; k++) { var q = h.World(Rnd(-0.25f, 0.25f) * h.w, Rnd(-0.25f, 0.25f) * h.d); props.Box(rim, U(q, H + 1.3f), V(Rnd(2, 5), 2.6f, Rnd(2, 4))); } }
         }
-        foreach (var h in c.far) { if (Long()) yield return 0; var C = new Vector2(h.x, h.z); Seed(C); float seed = Rnd(0, 1); if (C.sqrMagnitude < 2500 * 2500) Relief(h, h.h, false); for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); w.Quad(U(C + n * (s < 2 ? h.w : h.d) / 2), U(n), s < 2 ? h.d : h.w, 0, h.h, new Color(seed, h.h / 600, 0, 1), s * 50); } }
+        foreach (var h in c.far) { if (Long()) yield return 0; var C = new Vector2(h.x, h.z); Seed(C); float seed = Rnd(0, 1); if (Real && Waterfront(h)) { Palace(h, w, h.h, false); continue; } if (C.sqrMagnitude < 2500 * 2500) Relief(h, h.h, false); for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); w.Quad(U(C + n * (s < 2 ? h.w : h.d) / 2), U(n), s < 2 ? h.d : h.w, 0, h.h, new Color(seed, h.h / 600, 0, 1), s * 50); } }
         var fm = new Material(Resources.Load<Shader>("Facade")); fm.SetTexture("_Brick", Tex("brick_wall_006_diff_1k")); fm.SetTexture("_Plaster", Tex("plaster_grey_04_diff_1k")); fm.SetTexture("_Concrete", Tex("concrete_wall_008_diff_1k")); w.Make("Facades", fm, root);
     }
     static Texture Tex(string n) => Resources.Load<Texture2D>("Tex/" + n);
@@ -86,22 +88,25 @@ public partial class World
     IEnumerable<int> Streets()
     {
         Material white = Models.Mat("B9B9B2", 0.25f), yellow = Models.Mat("C99A2A", 0.25f), pole = Models.Mat("3B4046", 0.45f), lamp = Models.Mat("FFE2B0", 0.2f, 6), trunk = Models.Mat("6A6558", 0.1f); var warm = new Color(1, 0.78f, 0.53f); var leaves = new Walls(); var deg = new Dictionary<int, List<Road>>();
+        var stoneM = Models.Mat("7E7C77", 0.12f);
         foreach (var r in c.roads) if (!r.over) foreach (int k in new[] { r.a, r.b }) { if (!deg.TryGetValue(k, out var l)) deg[k] = l = new List<Road>(); l.Add(r); }
         float Trim(Road r, int node) { var l = deg[node]; if (l.Count < 3) return 0; float m = 0; foreach (var o in l) if (o != r) m = Mathf.Max(m, o.half); return m + 1.2f; }
         void Bar(Material m, Vector2 p, Vector2 d, float w, float L, float y) { var s = new Vector2(d.y, -d.x) * w / 2; var e = d * L / 2; marks.Poly(m, U(p - s - e, y), U(p - s + e, y), U(p + s + e, y), U(p + s - e, y)); }
         foreach (var r in c.roads)
         {
             if (Long()) yield return 0; Seed(r.p[0]); if (r.over) { Viaduct(r); continue; }
-            float t0 = Trim(r, r.a), t1 = r.len - Trim(r, r.b), next = t0 + 4, tree = t0 + 7; bool za = t0 > 0 && r.len > 26, zb = t1 < r.len && r.len > 26; int n = 0; float last = -9; Signals(r, pole, white);
+            float t0 = Trim(r, r.a), t1 = r.len - Trim(r, r.b), next = t0 + 4, tree = t0 + 7; bool za = t0 > 0 && r.len > 26, zb = t1 < r.len && r.len > 26; int n = 0; float last = -9; Signals(r, pole, white); var rivals = Rivals(r);
             City.Along(r, 0.5f, (p, d, t) =>
             {
                 var s = new Vector2(d.y, -d.x); float z0 = t0 + (za ? 5 : 0), z1 = t1 - (zb ? 5 : 0);
                 foreach (var (on, at) in new[] { (za, t0 + 2f), (zb, t1 - 2f) }) if (on && Mathf.Abs(t - at) < 0.26f && Mathf.Abs(last - at) > 0.3f) { last = at; for (float q = -r.half + 0.5f; q < r.half - 0.3f; q += 0.95f) Bar(white, p + s * q, d, 0.48f, 3.2f, 0.013f); }
+                foreach (var (on, at, side0) in new[] { (za && !r.one, t0 + 4.7f, -1), (zb, t1 - 4.7f, 1) }) if (on && t <= at && t + 0.5f > at) { float a0 = r.one ? -r.half + 0.4f : 0.2f, a1 = r.half - 0.4f; Bar(white, p + s * side0 * (a0 + a1) / 2, s, 0.32f, a1 - a0, 0.013f); }
                 if (t > z0 && t < z1)
                 {
-                    if (!r.one) Bar(yellow, p, d, 0.13f, 0.52f, 0.012f); bool dash = Mathf.Repeat(t, 9) < 4; int side = r.one ? 0 : 1; int tick = Mathf.RoundToInt(t * 2);
+                    if (!r.one && !Under(rivals, r, p, false)) Bar(yellow, p, d, 0.13f, 0.52f, 0.012f); bool dash = Mathf.Repeat(t, 9) < 4; int side = r.one ? 0 : 1; int tick = Mathf.RoundToInt(t * 2);
                     // 大路两侧的实线，和进路口前每条车道的箭头
-                    if (r.cls < 3 && tick % 4 == 0) foreach (int q in new[] { 1, -1 }) Bar(white, p + s * q * (r.half - 0.4f), d, 0.12f, 2.06f, 0.012f);
+                    if (r.cls < 4 && tick % 4 == 0) foreach (int q in new[] { 1, -1 }) if (!Under(rivals, r, p + s * q * (r.half - 0.35f), true)) Bar(r.one && q < 0 && r.lanes > 1 ? yellow : white, p + s * q * (r.half - 0.35f), d, 0.17f, 2.06f, 0.012f);
+                    if (Real && !Under(rivals, r, p, false)) RoadText(r, p, d, s, t, t0, t1, yellow);
                     if (r.cls < 4 && r.len > 45) foreach (int fw in r.one ? new[] { 1 } : new[] { 1, -1 }) if (Mathf.Abs(t - (fw > 0 ? t1 - 16 : t0 + 16)) < 0.26f) {
                         var e = d * fw; var u = s * fw; int nd = fw > 0 ? r.b : r.a; bool L = false, S = false, R = false; foreach (var q in deg[nd]) { if (q == r || q.one && q.a != nd) continue; int m = q.p.Count - 1; var g = (q.a == nd ? q.p[1] - q.p[0] : q.p[m - 1] - q.p[m]).normalized; float a = -Vector2.SignedAngle(e, g); if (a < -35 && a > -150) L = true; else if (a > 35 && a < 150) R = true; else if (Mathf.Abs(a) <= 35) S = true; }
                         for (int k = 0; k < r.lanes; k++)
@@ -110,17 +115,19 @@ public partial class World
                             Bar(white, o - e * 0.5f, d, 0.15f, 3.0f, 0.012f); if (on) { Bar(white, o + e * 1.4f, d, 0.15f, 0.9f, 0.012f); Tip(o + e * 1.8f, e); } foreach (int z in new[] { -1, 1 }) if (z < 0 ? left : right) { var v = u * z; var c0 = o + e * (on ? 0.1f : 0.95f); Bar(white, c0 + v * 0.35f, v, 0.17f, 0.75f, 0.012f); Tip(c0 + v * 0.65f, v); }
                         }
                     }
-                    for (int k = 1; k < r.lanes; k++) foreach (int q in side == 0 ? new[] { 1 } : new[] { -1, 1 }) if (dash || r.len > 45 && (q > 0 ? t1 - t < 34 : t - t0 < 34)) Bar(white, p + s * (r.one ? -r.half + 0.25f + k * 3.4f : q * k * 3.3f), d, 0.12f, 0.52f, 0.012f);
+                    for (int k = 1; k < r.lanes; k++) foreach (int q in side == 0 ? new[] { 1 } : new[] { -1, 1 }) if ((dash || r.len > 45 && (q > 0 ? t1 - t < 34 : t - t0 < 34)) && !(Real && k == r.lanes - 1 && BusLane(r, t0, t1) && (q > 0 ? t - t0 : t1 - t) > 14 && (q > 0 ? t1 - t : t - t0) > 40) && !Under(rivals, r, p + s * (r.one ? -r.half + 0.25f + k * 3.4f : q * k * 3.3f), false)) Bar(white, p + s * (r.one ? -r.half + 0.25f + k * 3.4f : q * k * 3.3f), d, 0.17f, 0.52f, 0.012f);
                 }
                 if (City.Index(p) < 0) return;
-                if (t >= next) { next = t + 27; int q = n++ % 2 == 0 ? 1 : -1; for (int k = 0; k < 2; k++, q = -q) { var o = p + s * q * (r.half + 0.9f); if (!c.Free(o)) continue; var top = U(o, 7.2f); var arm = U(o - s * q * 1.9f, 7.5f); props.Rod(pole, U(o), top, 0.09f, 0.055f).Rod(pole, top, arm, 0.045f).Prism(lamp, arm + Vector3.down * 0.06f, V(0.34f, 0.07f, 0.34f), 1, 1).Box(pole, arm + Vector3.up * 0.04f, V(0.42f, 0.10f, 0.42f)).Prism(pole, U(o, 0.35f), V(0.3f, 0.7f, 0.3f), 0.6f, 0.6f); Glow(o - s * q * 2.2f, warm, Real ? 0.95f : 1.5f, 15); lamps.Add(arm + Vector3.down * 0.12f); solids.Add(new Vector3(o.x, o.y, 0.14f)); break; } }
-                if (t >= tree && t < t1 - 6) { tree = t + 11; foreach (int q in new[] { 1, -1 }) { var o = p + s * q * (r.half + 1.5f); int k = City.Index(o); if (k < 0 || c.cell[k] != 2 || c.Wall(o, 3) < 2.2f || rng.NextDouble() < 0.15 || solids.Any(z => (new Vector2(z.x, z.y) - o).magnitude < 3)) continue; Tree(o, trunk, leaves); } }
+                if (Real && Mathf.RoundToInt(t * 2) % 4 == 0 && t > t0 && t < t1) foreach (int q in new[] { 1, -1 }) { var o = p + s * q * (r.half + 0.13f); int kk = City.Index(o + s * q * 0.6f), k0 = City.Index(o); if (kk < 0 || k0 < 0 || c.cell[kk] == 3 || c.Wall(o, 1) < 0.5f) continue; Slab(props, stoneM, o, 0.055f, -s * q, 1.985f, 0.13f, 0.16f); }
+                if (t >= next) { next = t + 27; int q = n++ % 2 == 0 ? 1 : -1; for (int k = 0; k < 2; k++, q = -q) { var o = p + s * q * (r.half + 0.9f); int ko = City.Index(o); if (!c.Free(o) || ko < 0 || c.cell[ko] == 3 || c.Roof(o, 1.5f, 10)) continue; var arm = LampPost(o, -s * q, 0, r.cls < 3, r.cls < 3); Glow(o - s * q * (r.cls < 3 ? 4 : 2.2f), warm, Real ? (r.cls < 3 ? 1.7f : 0.95f) : 1.5f, r.cls < 3 ? 21 : 15); lamps.Add(arm); solids.Add(new Vector3(o.x, o.y, 0.2f)); break; } }
+                if (t >= tree && t < t1 - 6) { tree = t + 11; foreach (int q in new[] { 1, -1 }) { var o = p + s * q * (r.half + 1.5f); int k = City.Index(o); if (k < 0 || c.cell[k] != 2 || c.Wall(o, 3) < 2.2f || c.Roof(o, 2, 9) || rng.NextDouble() < 0.15 || solids.Any(z => (new Vector2(z.x, z.y) - o).magnitude < 3)) continue; Tree(o, trunk, leaves); } }
             });
         }
+        if (Real) { yield return 0; Promenade(trunk, leaves); }
         // 公园里的树：按绝对位置每 9 米一格
         yield return 0; { var green = c.Raster(City.GX0, City.GZ0, 1, City.GH, c.parks); int n = 0; for (int gz = Mathf.CeilToInt((City.GZ0 + c.org.y) / 9); gz * 9 < City.GZ0 + City.GH + c.org.y - 9; gz++) for (int gx = Mathf.CeilToInt((City.GX0 + c.org.x) / 9); gx * 9 < City.GX0 + City.GW + c.org.x - 9 && n < 260; gx++) { if (Long()) yield return 0; var o = new Vector2(gx * 9 - c.org.x, gz * 9 - c.org.y); Seed(o); if (rng.NextDouble() < 0.45) continue; o += new Vector2(Rnd(1, 8), Rnd(1, 8)); int k = City.Index(o); if (k < 0 || c.cell[k] != 2 || !green[k % City.GW + k / City.GW * City.GH] || c.Wall(o, 3) < 2.5f || solids.Any(z => (new Vector2(z.x, z.y) - o).sqrMagnitude < 9)) continue; Tree(o, trunk, leaves); n++; if (n % 5 == 0) { var q = o + new Vector2(2.4f, 0); props.Rod(pole, U(q), U(q, 3.2f), 0.05f, 0.04f).Prism(lamp, U(q, 3.35f), V(0.26f, 0.3f, 0.26f), 0.8f, 0.8f); Glow(q, warm, 0.8f, 10); } } }
         yield return 0; Seed(Vector2.zero); var tx = new Texture2D(128, 128, TextureFormat.RGBA32, true); var px = Enumerable.Repeat(new Color(0.23f, 0.27f, 0.10f, 0), 128 * 128).ToArray(); for (int k = 0; k < 30; k++) { float x = Rnd(16, 112), y = Rnd(16, 112), a = Rnd(0, 6.28f), L = Rnd(10, 15); var cc = Color.Lerp(new Color(0.09f, 0.15f, 0.05f, 1), new Color(0.26f, 0.24f, 0.08f, 1), Mathf.Pow(Rnd(0, 1), 3)); for (int j = 0; j < 128; j++) for (int i = 0; i < 128; i++) { float u = i - x, v = j - y, q = Mathf.Sqrt(u * u + v * v), t = Mathf.Atan2(v, u) - a, lobe = 0.52f + 0.30f * Mathf.Abs(Mathf.Cos(t * 2.5f)) + 0.10f * Mathf.Abs(Mathf.Cos(t * 7.5f)); if (Mathf.Abs(Mathf.DeltaAngle(t * Mathf.Rad2Deg, 180)) < 25) lobe *= 0.6f; if (q < L * lobe) px[i + j * 128] = cc * (0.78f + 0.22f * Mathf.Clamp01(Mathf.Abs(Mathf.Sin(t * 2.5f)) * 4)) + new Color(0, 0, 0, 1); } }
-        yield return 0; for (int k = 0; k < px.Length; k++) px[k].a = Mathf.Clamp01(px[k].a); tx.SetPixels(px); tx.Apply(); var lm = new Material(Resources.Load<Shader>("Prop")) { mainTexture = tx, renderQueue = 2450 }; lm.SetFloat("_Cut", 0.45f); lm.SetFloat("_Cull", 0); lm.SetFloat("_Gloss", 0.3f); lm.SetFloat("_Leaf", 0.55f); yield return 0; leaves.Tiles("Leaves", lm, root); yield return 0; BarkDone(); yield return 0; Decked();
+        yield return 0; for (int k = 0; k < px.Length; k++) px[k].a = Mathf.Clamp01(px[k].a); tx.SetPixels(px); tx.Apply(); var lm = new Material(Resources.Load<Shader>("Prop")) { mainTexture = tx, renderQueue = 2450 }; lm.SetFloat("_Cut", 0.45f); lm.EnableKeyword("CUTOUT"); lm.SetFloat("_Cull", 0); lm.SetFloat("_Gloss", 0.3f); lm.SetFloat("_Leaf", 0.55f); yield return 0; leaves.Tiles("Leaves", lm, root); yield return 0; BarkDone(); yield return 0; Decked();
     }
 
     public class Post { public City.Signal s; public Vector2 d; public int now = -1; public GameObject[] on = new GameObject[3]; } public readonly List<Post> signals = new List<Post>();
@@ -142,7 +149,7 @@ public partial class World
     {
         Material pale = Models.Mat("A39C90", 0.12f), dark = Models.Mat("2C2E31", 0.2f), rail = Models.Mat("C5C2BA", 0.2f), glass = Models.Mat("34454C", 0.8f), red = Models.Mat("FF2B1E", 0.3f, 7); var C = new Vector2(h.x, h.z);
         if (H > 24) { float a = Rnd(0.35f, 0.6f), t = Rnd(3, 6); void Top(float w, float d, float y, float hh, Material m) { for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); float W = s < 2 ? d : w, D = s < 2 ? w : d; Slab(props, m, C + n * (D / 2 - 0.1f), y + hh / 2, n, W, hh, 0.2f); } } Top(h.w, h.d, H, 1.3f, pale); Top(h.w * a, h.d * a, H, t, dark); if (H > 90) { Top(h.w * 0.82f, h.d * 0.82f, H, Mathf.Min(9, H * 0.06f), pale); props.Box(red, U(C, H + t + 1.2f), Vector3.one * 0.7f); props.Rod(dark, U(C, H + t), U(C, H + t + 1), 0.08f, -1, 4); } }
-        if (!near || H < 9 || H > 48) return; bool bal = H > 13 && rng.NextDouble() < 0.55, band = rng.NextDouble() < 0.6; int long0 = h.w > h.d ? 2 : 0; float cell = 3.1f;
+        if (!near || H < 9 || H > 48) return; bool bal = !Real && H > 13 && rng.NextDouble() < 0.55, band = rng.NextDouble() < 0.6; int long0 = h.w > h.d ? 2 : 0; float cell = 3.1f;
         for (int s = 0; s < 4; s++)
         {
             var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); var al = new Vector2(-n.y, n.x); float W = s < 2 ? h.d : h.w, D = s < 2 ? h.w : h.d; var m = C + n * D / 2; if (!c.Free(m + n * 1.6f)) continue;
@@ -207,17 +214,23 @@ public partial class World
             Vector2 Cut(int k) { var e = k > 0 ? (r.p[k] - r.p[k - 1]).normalized : Vector2.zero; if (k < r.p.Count - 1) e += (r.p[k + 1] - r.p[k]).normalized; if (e.sqrMagnitude < 0.01f) e = d; e.Normalize(); return new Vector2(e.y, -e.x); }
             Vector2 sa = Cut(i - 1), sb = Cut(i); float ya = r.y[i - 1] + 0.02f, yb = r.y[i] + 0.02f, w = r.half; Vector3 A(float o, float y) => U(a + sa * o, ya + y); Vector3 B(float o, float y) => U(b + sb * o, yb + y);
             { int k = deck.v.Count; foreach (var p in new[] { A(-w, 0), B(-w, 0), B(w, 0), A(w, 0) }) { deck.v.Add(p); deck.n.Add(Vector3.up); deck.uv.Add(new Vector2(p.x, p.z) * 0.21f); deck.col.Add(Color.white); } deck.t.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 }); }
-            float mid = (ya + yb) / 2; if (mid > 1.2f) props.Poly(con, A(w, -1.3f), B(w, -1.3f), B(-w, -1.3f), A(-w, -1.3f));
+            float mid = (ya + yb) / 2; if (mid > 1.2f) props.Poly(con, A(w * 0.46f, -1.75f), B(w * 0.46f, -1.75f), B(-w * 0.46f, -1.75f), A(-w * 0.46f, -1.75f)); bool city = r.cls < 2 && mid > 4; var mp = (a + b) / 2 + c.org; bool wallOn = city && Fr(Mathf.Sin(Mathf.Floor(mp.x / 90) * 12.9f + Mathf.Floor(mp.y / 90) * 78.2f) * 4375.5f) < 0.45f;
             foreach (int q in new[] { -1, 1 })
             {
                 void Face(Material m, float o1, float y1, float o2, float y2) { Vector3 p0 = A(o1 * q, y1), p1 = B(o1 * q, y1), p2 = B(o2 * q, y2), p3 = A(o2 * q, y2); props.Poly(m, p0, p1, p2, p3).Poly(m, p3, p2, p1, p0); }
-                Face(con, w, -1.3f, w, 0); if (mid > 0.5f && !c.Deck((a + b) / 2 + new Vector2(d.y, -d.x) * q * (w + 0.1f), mid, 1.6f, out _, r)) { Face(rail, w, 0, w, 0.95f); Face(rail, w - 0.24f, 0, w - 0.2f, 0.95f); Face(rail, w - 0.2f, 0.95f, w, 0.95f); if (r.cls < 2) Face(blue, w + 0.02f, -1.05f, w + 0.02f, -0.93f); }
+                Face(con, w, -0.32f, w, 0); if (mid > 1.2f) { Face(con, w, -0.32f, w * 0.60f, -0.62f); Face(con, w * 0.60f, -0.62f, w * 0.46f, -1.75f); } else Face(con, w, -1.3f, w, -0.32f); if (mid > 0.5f && !c.Deck((a + b) / 2 + new Vector2(d.y, -d.x) * q * (w + 0.1f), mid, 1.6f, out _, r)) { Face(rail, w, 0, w, 0.95f); Face(rail, w - 0.24f, 0, w - 0.2f, 0.95f); Face(rail, w - 0.2f, 0.95f, w, 0.95f); if (r.cls < 2) Face(blue, w + 0.02f, -0.26f, w + 0.02f, -0.18f);
+                    var steelM = Models.Mat("9AA0A3", 0.5f, 0, 0.5f); if (!wallOn) { props.Rod(steelM, A((w - 0.1f) * q, 1.22f), B((w - 0.1f) * q, 1.22f), 0.045f, -1, 5); if (Mathf.Floor(t / 4) != Mathf.Floor((t + L) / 4)) props.Rod(steelM, B((w - 0.1f) * q, 0.95f), B((w - 0.1f) * q, 1.22f), 0.035f, -1, 4); }
+                    if (city && !wallOn) { var hedge = Models.Mat("3C5A2C", 0.05f); Face(Models.Mat("6E6F6B", 0.1f), w + 0.03f, 0.42f, w + 0.34f, 0.42f); Face(Models.Mat("6E6F6B", 0.1f), w + 0.34f, 0.42f, w + 0.34f, 0.72f); Face(hedge, w + 0.36f, 0.66f, w + 0.22f, 1.04f); Face(hedge, w + 0.22f, 1.04f, w + 0.02f, 0.98f); }
+                    if (wallOn) { Material panel = Models.Mat("8FA6AA", 0.35f), low = Models.Mat("6F8488", 0.25f); Face(low, w - 0.1f, 0.95f, w - 0.1f, 1.75f); Face(panel, w - 0.1f, 1.75f, w - 0.1f, 2.9f); Face(panel, w - 0.1f, 2.9f, w - 0.65f, 3.45f); int np = Mathf.Max(1, Mathf.RoundToInt(L / 2.5f)); for (int z = 0; z < np; z++) { float f = (z + 0.5f) / np; Vector3 X(float o, float y) => Vector3.Lerp(A(o * q, y), B(o * q, y), f); props.Rod(steelM, X(w - 0.16f, 0.95f), X(w - 0.16f, 2.9f), 0.06f, -1, 4).Rod(steelM, X(w - 0.16f, 2.9f), X(w - 0.7f, 3.45f), 0.06f, -1, 4); } } }
                 void Line(float o1, float o2) => marks.Poly(white, A(o1, 0.02f), B(o1, 0.02f), B(o2, 0.02f), A(o2, 0.02f)); if (mid > 0.1f) { float o = q * (w - 0.5f); Line(o - 0.07f, o + 0.07f); }
             }
             // 车道虚线：高架上 6 米实 9 米空
-            for (int k = 1; k < r.lanes * (r.one ? 1 : 2); k++) { float o = -w + 0.5f + k * 3.4f - 0.25f; bool center = !r.one && k == r.lanes; for (float z = Mathf.Floor(t / 15) * 15; z < t + L; z += 15) { float u = Mathf.Max(z, t), v = Mathf.Min(center ? z + 15 : z + 6, t + L); if (v <= u) continue; float f0 = (u - t) / L, f1 = (v - t) / L; Vector3 X(float f, float e) => Vector3.Lerp(A(o + e, 0.02f), B(o + e, 0.02f), f); marks.Poly(white, X(f0, -0.075f), X(f1, -0.075f), X(f1, 0.075f), X(f0, 0.075f)); } }
-            if (mid > 3.8f && t >= pier) { var m = (a + b) / 2; int k = City.Index(m); if (k >= 0 && c.cell[k] != 3 && !c.InWater(m) && c.Wall(m, 2) > 1) { pier = t + 26; props.Box(con, U(m, (mid - 1.9f) / 2), V(1.7f, mid - 1.9f, 1.7f)); solids.Add(new Vector3(m.x, m.y, 1.1f)); c.Block(m, 1.2f); var s = new Vector2(d.y, -d.x); props.Rod(con, U(m - s * (w - 0.8f), mid - 1.75f), U(m + s * (w - 0.8f), mid - 1.75f), 0.62f, -1, 6); } }
-            if (mid > 2 && t >= light) { light = t + 32; q0 = -q0; var s = new Vector2(d.y, -d.x) * q0; var o = (a + b) / 2 + s * (w - 0.1f); if (!c.Deck(o + s * 0.4f, mid, 1.6f, out _, r)) { Vector3 top = U(o, mid + 8), arm = U(o - s * 2, mid + 8.3f); props.Rod(pole, U(o, mid), top, 0.09f, 0.055f).Rod(pole, top, arm, 0.045f).Prism(lamp, arm + Vector3.down * 0.06f, V(0.34f, 0.07f, 0.34f), 1, 1); lamps.Add(arm + Vector3.down * 0.12f); } }
+            for (int k = 1; k < r.lanes * (r.one ? 1 : 2); k++) { float o = -w + 0.5f + k * 3.4f - 0.25f; bool center = !r.one && k == r.lanes; for (float z = Mathf.Floor(t / 15) * 15; z < t + L; z += 15) { float u = Mathf.Max(z, t), v = Mathf.Min(center ? z + 15 : z + 6, t + L); if (v <= u) continue; float f0 = (u - t) / L, f1 = (v - t) / L; Vector3 X(float f, float e) => Vector3.Lerp(A(o + e, 0.02f), B(o + e, 0.02f), f); marks.Poly(white, X(f0, -0.1f), X(f1, -0.1f), X(f1, 0.1f), X(f0, 0.1f)); }
+            if (r.cls < 2 && r.one && mid > 2 && L > 0.5f && Mathf.Floor((t + 60) / 180) != Mathf.Floor((t + 60 + L) / 180)) for (int ln = 0; ln < r.lanes; ln++) Paint(ln == 0 ? "80" : "60", U(b + new Vector2(d.y, -d.x) * ((ln + 0.5f) * 3.4f - r.lanes * 1.7f), yb + 0.03f), d, 1.5f, new Color(0.75f, 0.75f, 0.72f), Quaternion.LookRotation(Vector3.down, U(d))); }
+            if (Mathf.Floor(t / 26) != Mathf.Floor((t + L) / 26) && mid > 2) { var jm = Models.Mat("17181A", 0.4f); marks.Poly(jm, B(-w + 0.3f, 0.015f), B(-w + 0.3f, 0.015f) + U(d) * 0.22f, B(w - 0.3f, 0.015f) + U(d) * 0.22f, B(w - 0.3f, 0.015f)); }
+            if (mid > 3.8f && t >= pier) { var m = (a + b) / 2; int k = City.Index(m); if (k >= 0 && c.cell[k] != 3 && !c.InWater(m) && c.Wall(m, 2) > 1.2f) { pier = t + 26; var s = new Vector2(d.y, -d.x); Pier(m, s, mid - 1.75f, w); foreach (int z in w > 7.5f ? new[] { -1, 1 } : new[] { 0 }) { var o = m + s * z * w * 0.36f; solids.Add(new Vector3(o.x, o.y, 1.1f)); c.Block(o, 1.2f); } } }
+            if (city && L > 0.5f && Mathf.Floor((t + 130) / 330) != Mathf.Floor((t + 130 + L) / 330)) Gantry(b, d, yb, w, Mathf.FloorToInt(t / 330) + r.a);
+            if (mid > 2 && t >= light) { light = t + 32; q0 = -q0; var s = new Vector2(d.y, -d.x) * q0; var o = (a + b) / 2 + s * (w - 0.1f); if (!c.Deck(o + s * 0.4f, mid, 1.6f, out _, r)) { lamps.Add(LampPost(o, -s.normalized, mid + 0.9f, true, false)); High(o - s.normalized * 2.6f, 19); } }
             t += L;
         }
         // 跨江大桥：岸边立一对桥塔，斜拉索扇形拉住桥面（造型是自己设计的）
@@ -246,7 +259,7 @@ public partial class World
     static int Goods(Shop s) => s.food ? 1 : s.name.Contains("水果") ? 2 : new[] { "理发", "打印", "彩票", "足浴", "中介", "维修", "车行" }.Any(s.name.Contains) ? 3 : new[] { "裁缝", "洗衣" }.Any(s.name.Contains) ? 4 : 0;
     IEnumerable<int> Shops()
     {
-        var w = new Walls(); Material shut = Models.Mat("7D8286", 0.4f, 0, 0.3f), shut2 = Models.Mat("5F6468", 0.4f, 0, 0.3f), frame = Models.Mat("2B2D30", 0.4f), stool = Models.Mat("C22A22", 0.45f), stool2 = Models.Mat("2A62B8", 0.45f), carton = Models.Mat("A67C4A", 0.1f), warm = Models.Mat("FFDFA8", 0.2f, 5); string all = ""; foreach (var s in c.shops) all += s.name; Signs.Face.RequestCharactersInTexture(all + "快达出租里坊乐春号0123456789住宿理发面地铁下道站路落脚上海慢来江鸥汽车安静出深夜馆为你留灯早点回家外滩人民广场陆嘴寺徐汇五角虹桥川沙", 64, FontStyle.Bold);
+        var w = new Walls(); Material shut = Models.Mat("7D8286", 0.4f, 0, 0.3f), shut2 = Models.Mat("5F6468", 0.4f, 0, 0.3f), frame = Models.Mat("2B2D30", 0.4f), stool = Models.Mat("C22A22", 0.45f), stool2 = Models.Mat("2A62B8", 0.45f), carton = Models.Mat("A67C4A", 0.1f), warm = Models.Mat("FFDFA8", 0.2f, 5); string all = ""; foreach (var s in c.shops) all += s.name; Signs.Face.RequestCharactersInTexture(all + "快达出租里坊乐春号0123456789住宿理发面地铁下道站路落脚上海慢来江鸥汽车安静公交专用出口米直行保持距减速靠右驶前汇入深夜馆为你留灯早点回家外滩人民广场陆嘴寺徐汇五角虹桥川沙", 64, FontStyle.Bold);
         foreach (var s in c.shops.OrderBy(q => (q.at - c.dealer.at).sqrMagnitude))
         {
             if (Long()) yield return 0; Seed(s.wall); if (real.Contains(s)) { Front(s); continue; }
@@ -259,6 +272,7 @@ public partial class World
             float th = Mathf.Min(0.62f, (s.width - 0.5f) / s.name.Length); var q = Signs.Text(s.name, th, Hex(look.fg), on ? 2.4f : 0.18f, root); q.position = U(s.wall + s.n * 0.395f, y0); q.rotation = Quaternion.LookRotation(-n); if (on) Glow(s.wall + s.n * 1.2f, Hex(look.lamp), 0.55f, 6);
             // 伸出来的竖招牌
             if (on && s.street && rng.NextDouble() < 0.30) { string v = s.name.Length > 4 ? s.name.Substring(0, 4) : s.name; float vh = v.Length * 0.62f + 0.3f; var p = s.wall + s.n * 0.85f + al * (s.width / 2 - 0.1f); float y = 4.6f + vh / 2; Slab(props, bg, p, y, al, 0.86f, vh, 0.16f); Slab(props, bg, p, y, -al, 0.86f, vh, 0.16f); props.Rod(frame, U(p - s.n * 0.9f, y + vh / 3), U(p, y + vh / 3), 0.03f, -1, 5); foreach (int k in new[] { 1, -1 }) { var t = Signs.Text(string.Join("\n", v.ToCharArray()), 0.52f, Hex(look.fg), 2.4f, root); t.position = U(p + al * k * 0.095f, y); t.rotation = Quaternion.LookRotation(-U(al) * k); } }
+            if (Real) Front2(s, look.bg);
             if (s.open && s.food) { steam.Add(s.wall + s.n * 0.5f + al * (s.width * 0.36f)); for (int k = 0; k < 3; k++) { var p = s.wall + s.n * 0.55f + al * (s.width * (-0.42f + k * 0.12f)); float hh = 0.45f; props.Prism(s.seed < 0.5f ? stool : stool2, U(p, hh / 2), V(0.30f, hh, 0.30f), 0.75f, 0.75f); } for (int k = -1; k <= 1; k++) props.Prism(warm, U(s.wall + s.n * 0.75f + al * k * s.width * 0.3f, 2.72f), V(0.11f, 0.13f, 0.11f), 0.6f, 0.6f); }
             else if (s.open && rng.NextDouble() < 0.5) for (int k = 0; k < 3; k++) props.Box(carton, U(s.wall + s.n * 0.45f + al * (s.width * 0.4f - k * 0.5f), 0.2f + (k == 0 ? 0.02f : 0)), V(0.42f, 0.40f, 0.34f));
         }
@@ -314,8 +328,9 @@ public partial class World
         {
             if (Long()) yield return 0; Seed(new Vector2(h.x, h.z)); int car = rng.Next(99);
             float deg = -h.r * Mathf.Rad2Deg; if (h.kind == 10) { var t = Vehicles.MakeCar(Vehicles.Paints[car++ % Vehicles.Paints.Length], false, false); t.SetParent(root, false); t.SetPositionAndRotation(V(h.x, 0, h.z), Quaternion.Euler(0, deg, 0)); Blob(t, 2.5f, 5.2f); parked[h] = t; Layer(t, 9); }
-            else for (float u = -h.w / 2 + 0.45f; u < h.w / 2 - 0.2f; u += 0.72f) if (rng.NextDouble() < 0.82) { var b = Vehicles.MakeEbike(new[] { "B8BCC0", "22252A", "7C1D20", "2F5A8C", "D9D4C4", "2F6B55" }[rng.Next(6)], rng.NextDouble() < 0.12); b.root.SetParent(root, false); b.root.SetPositionAndRotation(U(h.World(u, 0)), Quaternion.Euler(0, deg + Rnd(-7, 7), 0) * Quaternion.Euler(0, 0, 9)); b.front.localRotation = Quaternion.Euler(0, 28, 0); b.root.name = "Parked"; Layer(b.root, 8); }
+            else for (float u = -h.w / 2 + 0.45f; u < h.w / 2 - 0.2f; u += 0.72f) if (rng.NextDouble() < 0.82) { string bp = new[] { "B8BCC0", "22252A", "7C1D20", "2F5A8C", "D9D4C4", "2F6B55" }[rng.Next(6)]; bool bc = rng.NextDouble() < 0.12; bikes.Bike(bp, bc, Matrix4x4.TRS(U(h.World(u, 0)), Quaternion.Euler(0, deg + Rnd(-7, 7), 0) * Quaternion.Euler(0, 0, 9), Vector3.one)); }
         }
+        if (Real) { yield return 0; Kerbside(); }
         yield return 0; Edges(wire, bulb); yield return 0; Stations();
     }
 
@@ -323,6 +338,7 @@ public partial class World
     /// 路边人行道上找一块空地：o 路缘内侧的中心，n 朝向马路，w 沿路长，d 深
     bool Clear(Vector2 o, Vector2 n, float w, float d)
     {
+        if (c.Roof(o, w / 2 + 0.5f, 5)) return false;
         var al = new Vector2(-n.y, n.x); for (float u = -w / 2; u <= w / 2 + 0.01f; u += w / 6) for (float v = -d / 2; v <= d / 2 + 0.01f; v += d / 2) { var p = o + al * u + n * v; int k = City.Index(p); if (k < 0 || c.cell[k] != 2 || !c.Free(p) || c.Wall(p, 3) < 0.7f) return false; }
         float R = w / 2 + 0.8f; foreach (var q in solids) if ((new Vector2(q.x, q.y) - o).sqrMagnitude < (R + q.z) * (R + q.z)) return false; foreach (var h in c.parked) if ((new Vector2(h.x, h.z) - o).magnitude < R + h.w / 2) return false; foreach (var q in c.shops) if ((q.at - o).magnitude < w / 2 + 1) return false; foreach (var q in c.doors) if ((q.at - o).magnitude < w / 2 + 1.2f) return false; foreach (var q in stations) if ((q.at - o).magnitude < 60 && !q.metro) return false; return true;
     }
@@ -384,7 +400,7 @@ public partial class World
     {
         var job = System.Threading.Tasks.Task.Run(() => (Land(), Half(light.Select(l => new Color(l.x, l.y, l.z)).ToArray()), Far())); while (!job.IsCompleted) { if (rush) job.Wait(); else yield return 0; } var (land, lit, far) = job.Result;
         Texture2D T(ushort[] q) { var t = new Texture2D(N, N, TextureFormat.RGBAHalf, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; t.SetPixelData(q, 0); t.Apply(false, true); return t; }
-        Hold("_Ground", T(land)); yield return 0; Hold("_CityLight", T(lit)); yield return 0; { var ft = new Texture2D(512, 512, TextureFormat.R8, false, true) { wrapMode = TextureWrapMode.Clamp }; ft.SetPixelData(far, 0); ft.Apply(false, true); Hold("_FarWater", ft); }
+        Hold("_Ground", T(land)); yield return 0; Hold("_CityLight", T(lit)); yield return 0; { high = new Texture2D(HN, HN, TextureFormat.R8, false, true) { wrapMode = TextureWrapMode.Clamp }; high.SetPixelData(hi.Select(v => (byte)(Mathf.Clamp01(v) * 255)).ToArray(), 0); high.Apply(false, true); } { var ft = new Texture2D(512, 512, TextureFormat.R8, false, true) { wrapMode = TextureWrapMode.Clamp }; ft.SetPixelData(far, 0); ft.Apply(false, true); Hold("_FarWater", ft); }
         var o = new GameObject("Ground") { layer = 4 }; o.transform.SetParent(root, false); var me = new Mesh { vertices = new[] { V(-6000, 0, -6000), V(-6000, 0, 6000), V(6000, 0, 6000), V(6000, 0, -6000) }, normals = Enumerable.Repeat(Vector3.up, 4).ToArray(), triangles = new[] { 0, 1, 2, 0, 2, 3 } }; o.AddComponent<MeshFilter>().sharedMesh = me;
         var gm = new Material(Resources.Load<Shader>("Ground")); gm.SetTexture("_Asph", Tex("asphalt_02_diff_1k")); gm.SetTexture("_AsphN", Tex("asphalt_02_nor_gl_1k")); gm.SetTexture("_Pave", Tex("concrete_wall_008_diff_1k")); o.AddComponent<MeshRenderer>().sharedMaterial = gm;
     }

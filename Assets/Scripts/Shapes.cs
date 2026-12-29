@@ -95,6 +95,7 @@ public class Shape
     /// 去掉重心符合条件的三角形
     public void Cull(System.Func<Vector3, bool> bad) { foreach (var kv in parts) { var v = kv.Value.v; var t = kv.Value.t; var o = new List<int>(t.Count); for (int i = 0; i < t.Count; i += 3) if (!bad((v[t[i]] + v[t[i + 1]] + v[t[i + 2]]) / 3)) { o.Add(t[i]); o.Add(t[i + 1]); o.Add(t[i + 2]); } t.Clear(); t.AddRange(o); } }
 
+    public IEnumerable<(Material m, List<Vector3> v, List<int> t)> Parts { get { foreach (var kv in parts) yield return (kv.Key, kv.Value.v, kv.Value.t); } }
     public GameObject Make(string name, Transform parent = null)
     {
         var go = new GameObject(name);

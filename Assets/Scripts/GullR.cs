@@ -79,7 +79,7 @@ public static class CarKit
         var k = Load("sedan3"); var root = new GameObject("Gull3").transform;
         Material M(string n)
         {
-            string key = "s3" + n + paint; if (mats.TryGetValue(key, out var q) && q) return q; if (n.StartsWith("honey")) { q = Prop("FFFFFF", 0.4f, 0, 0, n.EndsWith("small") ? "sedan_honeycomb-grill-pattern-small" : "sedan_honeycomb-grill-pattern"); q.SetFloat("_Cut", 0.5f); q.SetFloat("_Cull", 0); q.renderQueue = 2450; return mats[key] = q; }
+            string key = "s3" + n + paint; if (mats.TryGetValue(key, out var q) && q) return q; if (n.StartsWith("honey")) { q = Prop("FFFFFF", 0.4f, 0, 0, n.EndsWith("small") ? "sedan_honeycomb-grill-pattern-small" : "sedan_honeycomb-grill-pattern"); q.SetFloat("_Cut", 0.5f); q.EnableKeyword("CUTOUT"); q.SetFloat("_Cull", 0); q.renderQueue = 2450; return mats[key] = q; }
             if (n == "tire-low") { q = Prop("FFFFFF", 0.3f, 0, 0, "sedan_tire-low"); return mats[key] = q; }
             return mats[key] = n switch { "Car_Paint_-_All_Colors" => Paint("sedan_Car", "676A73", paint), "Glass_ext" => Glass(0.25f), "Glass_ext-tinted" => Glass(0.72f), "Glass_-_Clear" => Glass(0.04f), "Glass_-_Red" => Glass(0.05f), "Glass_-_Clear_-_Bumps" => Prop("EAF2FF", 0.6f, 0, 5), "Glass_-_Red_-_Rough" => Prop("FF1A10", 0.6f, 0, 2.6f), "interior" => Prop("FFFFFF", 0.35f, 0, 0, "sedan_interior"), "Headlight_Metal" => Prop("3A3D42", 0.9f, 0.8f), "Metal_-_Chrome_-_Rough" => Prop("B8BCC0", 0.85f, 0.9f), "MetalStainlessSteelBrushedElongated005_2K" => Prop("A4A8AC", 0.75f, 0.85f), "suspension-pipe-brakes" => Prop("55585C", 0.5f, 0.6f), "car-bottom" => Prop("151617", 0.3f), "Plastic_ext_gloss" => Prop("101112", 0.8f), _ => Prop("131415", 0.4f) };
         }

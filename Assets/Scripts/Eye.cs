@@ -6,18 +6,18 @@ public class Eye : MonoBehaviour
     Camera cam, mirror; RenderTexture tex; Material post; public float expo = 1.35f;
     void Awake()
     {
-        cam = GetComponent<Camera>(); cam.depthTextureMode = DepthTextureMode.Depth; var far = new float[32]; far[8] = 75; far[9] = 170; far[10] = 190; far[11] = 95; cam.layerCullDistances = far; cam.layerCullSpherical = true; post = new Material(Resources.Load<Shader>("Post")); mirror = new GameObject("Mirror").AddComponent<Camera>(); mirror.enabled = false; mirror.cullingMask = ~(1 << 4) & ~(1 << 5);
+        cam = GetComponent<Camera>(); cam.depthTextureMode = DepthTextureMode.Depth; var far = new float[32]; far[8] = 75; far[9] = 170; far[10] = 190; far[11] = 95; far[12] = 130; cam.layerCullDistances = far; cam.layerCullSpherical = true; post = new Material(Resources.Load<Shader>("Post")); mirror = new GameObject("Mirror").AddComponent<Camera>(); mirror.enabled = false; mirror.cullingMask = ~(1 << 4) & ~(1 << 5);
     }
-    float[] near; static float[] Near() { var f = new float[32]; f[0] = 420; f[8] = 26; f[9] = 60; f[10] = 70; f[11] = 30; return f; }
+    float[] near; static float[] Near() { var f = new float[32]; f[0] = 420; f[8] = 26; f[9] = 60; f[10] = 70; f[11] = 30; f[12] = 45; return f; }
     /// 省电：不算倒影、遮蔽和影子
     public static bool Eco; static Texture2D none;
     public bool still; void OnPreCull()
     {
-        if (Eco) { if (tex) { tex.Release(); Destroy(tex); tex = null; } if (!none) { none = new Texture2D(1, 1, TextureFormat.RGBA32, false, true); none.SetPixel(0, 0, new Color(0.02f, 0.018f, 0.026f)); none.Apply(); } Shader.SetGlobalTexture("_Refl", none); return; }
+        if (Eco) { if (tex) { tex.Release(); Destroy(tex); tex = null; } if (!none) { none = new Texture2D(1, 1, TextureFormat.RGBA32, false, true); none.SetPixel(0, 0, new Color(0.02f, 0.018f, 0.026f)); none.Apply(); } { float d = Weather.Day; none.SetPixel(0, 0, Color.Lerp(new Color(0.02f, 0.018f, 0.026f), new Color(0.42f, 0.48f, 0.54f), d)); none.Apply(); } Shader.SetGlobalTexture("_Refl", none); return; }
         if (still || tex && transform.position.y < -1.5f) return;         int cut = cam.pixelWidth > 1600 ? 3 : 2, w = cam.pixelWidth / cut, h = cam.pixelHeight / cut; if (!tex || tex.width != w || tex.height != h) { if (tex) tex.Release(); tex = new RenderTexture(w, h, 24, RenderTextureFormat.RGB111110Float); Shader.SetGlobalTexture("_Refl", tex); }
         mirror.CopyFrom(cam); mirror.depthTextureMode = DepthTextureMode.None; near ??= Near(); mirror.layerCullDistances = near; mirror.enabled = false; mirror.targetTexture = tex; mirror.allowMSAA = false; mirror.cullingMask = ~(1 << 4) & ~(1 << 5); var m = Matrix4x4.identity; m.m11 = -1; mirror.worldToCameraMatrix = cam.worldToCameraMatrix * m;
         var v = mirror.worldToCameraMatrix; Vector3 p = v.MultiplyPoint(new Vector3(0, 0.02f, 0)), n = v.MultiplyVector(Vector3.up).normalized; mirror.projectionMatrix = cam.CalculateObliqueMatrix(new Vector4(n.x, n.y, n.z, -Vector3.Dot(p, n)));
-        var sh = QualitySettings.shadows; int pl = QualitySettings.pixelLightCount; QualitySettings.shadows = ShadowQuality.Disable; QualitySettings.pixelLightCount = 0; GL.invertCulling = true; mirror.Render(); GL.invertCulling = false; QualitySettings.shadows = sh; QualitySettings.pixelLightCount = pl;
+        var sh = QualitySettings.shadows; int pl = QualitySettings.pixelLightCount; QualitySettings.shadows = ShadowQuality.Disable; QualitySettings.pixelLightCount = 0; double pt = Prof.Now; GL.invertCulling = true; mirror.Render(); Prof.End("倒影", pt); GL.invertCulling = false; QualitySettings.shadows = sh; QualitySettings.pixelLightCount = pl;
     }
     void OnRenderImage(RenderTexture a, RenderTexture b)
     {

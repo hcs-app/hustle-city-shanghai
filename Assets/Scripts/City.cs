@@ -151,6 +151,8 @@ public class City
     /// 点投到路中线上：离中线多远、那里的桥面多高、中线上的点
     static float Project(Road r, Vector2 p, out float y, out Vector2 c) { float best = 1e9f; y = 0; c = p; for (int i = 1; i < r.p.Count; i++) { var d = r.p[i] - r.p[i - 1]; float t = Mathf.Clamp01(Vector2.Dot(p - r.p[i - 1], d) / Mathf.Max(0.01f, d.sqrMagnitude)); var q = r.p[i - 1] + d * t; float m = (p - q).sqrMagnitude; if (m < best) { best = m; c = q; y = Mathf.Lerp(r.y[i - 1], r.y[i], t); } } return Mathf.Sqrt(best); }
     static bool Around(Road r, Vector2 p, float m) => p.x > r.x0 - m && p.x < r.x1 + m && p.y > r.z0 - m && p.y < r.z1 + m;
+    /// 头顶有没有低于 top 的桥面，匝道下面不能放高东西
+    public bool Roof(Vector2 p, float pad, float top) { foreach (var r in decks) if (r.y != null && Around(r, p, r.half + pad) && Project(r, p, out var y, out _) < r.half + pad && y > 0.05f && y < top) return true; return false; }
     /// 这里在 alt 高度附近有没有桥面
     public bool Deck(Vector2 p, float alt, float tol, out float h, Road not = null) { h = 0; float b = tol; bool ok = false; foreach (var r in decks) { if (r == not || !Around(r, p, r.half) || Project(r, p, out var y, out _) > r.half) continue; float e = Mathf.Abs(y - alt); if (e < b) { b = e; h = y; ok = true; } } return ok; }
     /// 从地面开上桥或开进洞：人在车道里、方向也顺着，才算进去了

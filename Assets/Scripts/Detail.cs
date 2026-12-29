@@ -51,7 +51,7 @@ public partial class World
 
     // ───── 店面 ─────
     static readonly string[] Pack = { "B4342C", "D9A53A", "2F5E9A", "E6E0D0", "3D7A4C", "8C4A2A", "C9582E", "5A3F74", "D8D9D8", "20465A", "E2C27A", "7A1F2C" };
-    GameObject Stuff(string id, Vector3 p, float yaw, float scale = 1) { var f = Resources.Load<GameObject>("Street/" + id); if (!f) return null; var g = UnityEngine.Object.Instantiate(f, root); g.transform.localScale = f.transform.localScale * scale; g.transform.SetPositionAndRotation(p, Quaternion.Euler(0, yaw, 0) * f.transform.rotation); Layer(g.transform, 8); return g; }
+    GameObject Stuff(string id, Vector3 p, float yaw, float scale = 1) { var f = Resources.Load<GameObject>("Street/" + id); if (!f) return null; var g = UnityEngine.Object.Instantiate(f, root); g.transform.localScale = f.transform.localScale * scale; g.transform.SetPositionAndRotation(p, Quaternion.Euler(0, yaw, 0) * f.transform.rotation); Layer(g.transform, 8); if (id != "rollershutter_door") Batch.Lod(g); return g; }
 
     void Front(Shop s)
     {
@@ -132,7 +132,7 @@ public partial class World
 
     void Finish()
     {
-        var wm = new Material(Resources.Load<Shader>("Wall")); foreach (var (k, f) in new[] { ("_Brick", "brick_wall_006"), ("_Plaster", "plaster_grey_04"), ("_Concrete", "concrete_wall_008") }) { wm.SetTexture(k, Tex(f + "_diff_1k")); wm.SetTexture(k + "N", Tex(f + "_nor_gl_1k")); } var g = stone.Make("Stone", wm, root); g.GetComponent<MeshFilter>().sharedMesh.RecalculateTangents(); panes.Make("Panes", new Material(Resources.Load<Shader>("Window")), root); Age(fine.Make("Fine", root)); clear.Make("Clear", root);
+        var wm = new Material(Resources.Load<Shader>("Wall")); foreach (var (k, f) in new[] { ("_Brick", "brick_wall_006"), ("_Plaster", "plaster_grey_04"), ("_Concrete", "concrete_wall_008") }) { wm.SetTexture(k, Tex(f + "_diff_1k")); wm.SetTexture(k + "N", Tex(f + "_nor_gl_1k")); } var g = stone.Make("Stone", wm, root); g.GetComponent<MeshFilter>().sharedMesh.RecalculateTangents(); panes.Make("Panes", new Material(Resources.Load<Shader>("Window")), root); clear.Make("Clear", root);
         // 路边：井盖、配电箱、电线杆上的线
         var d = c.dealer; var al = new Vector2(-d.n.y, d.n.x); int cnt = 0; foreach (var r in c.roads) if (!r.over && r.cls < 5) City.Along(r, 1, (p, dir, t) => { if ((p - d.at).magnitude > Zone || Mathf.Repeat(t, 23) >= 1) return; var s = new Vector2(dir.y, -dir.x); Stuff("water_manhole_cover", U(p + s * 1.4f, 0.004f), Rnd(0, 360)); var o = p + s * (r.half + 1.0f); if (cnt++ % 2 == 0 && c.Free(o) && !solids.Any(z => (new Vector2(z.x, z.y) - o).magnitude < 2.2f)) { Stuff(cnt % 4 == 1 ? "utility_box_01" : "utility_box_02", U(o), Mathf.Atan2(s.x, s.y) * Mathf.Rad2Deg); solids.Add(new Vector3(o.x, o.y, 0.4f)); } });
     }

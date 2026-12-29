@@ -18,7 +18,7 @@ public static class Setup
         PlayerSettings.productName = "Hustle City Shanghai";
         PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone, "si.anagoge.hupiao");
         PlayerSettings.colorSpace = ColorSpace.Linear;
-        PlayerSettings.runInBackground = true; PlayerSettings.macRetinaSupport = false;
+        PlayerSettings.runInBackground = true; PlayerSettings.macRetinaSupport = false; PlayerSettings.enableFrameTimingStats = true; PlayerSettings.gcIncremental = true; Debug.Log("TEST 分步回收 " + PlayerSettings.gcIncremental);
         PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth = 1440;
         PlayerSettings.defaultScreenHeight = 900;

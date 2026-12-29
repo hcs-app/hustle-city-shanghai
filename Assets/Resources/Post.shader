@@ -3,7 +3,7 @@ Shader "Hupiao/Post"
     Properties { _MainTex("", 2D) = "black" {} _Bloom("", 2D) = "black" {} _AO("", 2D) = "white" {} }
     CGINCLUDE
     #include "UnityCG.cginc"
-    sampler2D _MainTex, _Bloom, _AO, _CameraDepthTexture; float4 _CameraDepthTexture_TexelSize; float2 _Tan; float4 _MainTex_TexelSize; float _Expo;
+    sampler2D _MainTex, _Bloom, _AO, _CameraDepthTexture; float4 _CameraDepthTexture_TexelSize; float2 _Tan; float4 _MainTex_TexelSize; float _Expo, _Day;
     float3 box(float2 uv, float r) { float2 e = _MainTex_TexelSize.xy * r; return (tex2D(_MainTex, uv + e).rgb + tex2D(_MainTex, uv - e).rgb + tex2D(_MainTex, uv + float2(e.x, -e.y)).rgb + tex2D(_MainTex, uv + float2(-e.x, e.y)).rgb) / 4; }
     float4 cut(v2f_img i) : SV_Target { float3 c = min(box(i.uv, 1), 12); float b = max(c.r, max(c.g, c.b)); return float4(c * saturate((b - 0.55) / max(b, 0.001)), 1); }
     float4 down(v2f_img i) : SV_Target { return float4(box(i.uv, 1), 1); }
@@ -21,8 +21,8 @@ Shader "Hupiao/Post"
     float h(float2 p) { p = frac(p * float2(123.34, 345.45)); p += dot(p, p + 34.345); return frac(p.x * p.y); }
     float4 final(v2f_img i) : SV_Target
     {
-        float3 c0 = tex2D(_MainTex, i.uv).rgb; float3 c = c0 * lerp(tex2D(_AO, i.uv).r, 1, saturate(dot(c0, 0.33) * 0.7 - 0.3)) + tex2D(_Bloom, i.uv).rgb * 0.17; c *= _Expo; float2 q = i.uv - 0.5; c *= 1 - dot(q, q) * 0.75;
-        c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = saturate(c); float g = dot(c, float3(0.3, 0.6, 0.1)); c = lerp(g, c, 0.94); c = lerp(c, c * float3(0.92, 0.98, 1.12), 1 - g); c += (h(i.uv * 700 + _Time.y) - 0.5) * 0.004; return float4(c, 1);
+        float3 c0 = tex2D(_MainTex, i.uv).rgb; float3 c = c0 * lerp(tex2D(_AO, i.uv).r, 1, saturate(dot(c0, 0.33) * 0.7 - 0.3)) + tex2D(_Bloom, i.uv).rgb * lerp(0.17, 0.05, _Day); c *= _Expo; float2 q = i.uv - 0.5; c *= 1 - dot(q, q) * lerp(0.75, 0.35, _Day);
+        c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = saturate(c); float g = dot(c, float3(0.3, 0.6, 0.1)); c = lerp(g, c, 0.94); c = lerp(c, c * float3(0.92, 0.98, 1.12), (1 - g) * (1 - 0.8 * _Day)); c += (h(i.uv * 700 + _Time.y) - 0.5) * 0.004; return float4(c, 1);
     }
     ENDCG
     SubShader

@@ -38,7 +38,7 @@ public class Life
     public void Lose() { if (wanted <= 0) return; wanted = 0; say?.Invoke("甩掉了"); }
     public void Bust() { alt = grade = 0; float f = Fine; money -= f; wanted = 0; bool taken = hot; if (veh == Veh.Hot) { veh = Veh.None; } else if (riding) veh = Veh.None; hot = false; speed = 0; Quit(false); nav = null; menu = null; clock = Mathf.Min(clock + 60, Night - 1); var p = pos; for (int k = 0; k < 40 && !city.Free(p); k++) p = pos + Dir(k * 47) * (k * 0.4f); pos = p; say?.Invoke($"被拦下了，罚款 ¥{f:0}" + (taken ? "，车也没收了" : "")); busted?.Invoke(); }
     // 日子
-    public int day = 1, homeAt; public float clock = Dusk, energy = 100, money = 312, today, shopIncome; public const float Dusk = 18 * 60, Night = 26 * 60; public Home Live => homes[homeAt];
+    public int day = 1, homeAt; public float clock = Dusk, energy = 100, money = 312, today, shopIncome; public const float Dusk = 15 * 60, Night = 26 * 60; public Home Live => homes[homeAt];
     // 干活
     public Work work; public Job job; public Vector2 a, b; public string aName = "", bName = "", note = ""; public float left, limit, pay, lastPay, care = 100, wait; public int count, done, late; public bool carrying => job == Job.ToB && (work == Work.Food || work == Work.Haul); public int answer; float ask;
     public Vector2? nav; public string navName = ""; public Menu menu;
