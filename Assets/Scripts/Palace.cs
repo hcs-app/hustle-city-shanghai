@@ -11,8 +11,9 @@ public partial class World
 
     void Palace(House h, Walls w, float H, bool near)
     {
-        var C = new Vector2(h.x, h.z); Seed(C + Vector2.one * 3); float seed = Rnd(0, 1), kind = Rnd(0, 1); Material stone = Models.Mat(seed < 0.5f ? "A2937A" : "99958C", 0.12f, 0.42f), deep = Models.Mat(seed < 0.5f ? "7F735F" : "77746D", 0.12f, 0.24f), copper = Models.Mat("4E7468", 0.3f, 0.22f, 0.2f), face = Models.Mat("FFF1CF", 0.3f, 1.6f), hand = Models.Mat("1A1A1A", 0.3f); var east = new Vector2(1, 0.25f).normalized; int best = 0; float bd = -9;
+        var C = new Vector2(h.x, h.z); Seed(C + Vector2.one * 3); float seed = Rnd(0, 1), kind = Rnd(0.34f, 1); var mark = h.kind == 8 ? Landmark.At(C.x + c.org.x, C.y + c.org.y) : null; if (mark != null) { seed = mark.tone; kind = mark.top == "dome" || mark.top == "clock" || mark.top == "deco" || mark.top == "pyramid" || mark.top == "eaves" || mark.top == "broadway" || mark.top == "hip" || mark.top == "signal" ? 0.9f : 0.5f; } Material stone = Models.Mat(seed < 0.5f ? "A2937A" : "99958C", 0.12f, 0.42f), deep = Models.Mat(seed < 0.5f ? "7F735F" : "77746D", 0.12f, 0.24f), copper = Models.Mat("4E7468", 0.3f, 0.22f, 0.2f), face = Models.Mat("FFF1CF", 0.3f, 1.6f), hand = Models.Mat("1A1A1A", 0.3f); var east = new Vector2(1, 0.25f).normalized; int best = 0; float bd = -9;
         for (int s = 0; s < 4; s++) { var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); float q = Vector2.Dot(n, east); if (q > bd) { bd = q; best = s; } }
+        if (mark != null) { var fn = best < 2 ? h.Dir(best == 0 ? 1 : -1, 0) : h.Dir(0, best == 2 ? 1 : -1); Crown(mark, h, fn, best < 2 ? h.d : h.w, best < 2 ? h.w : h.d, H, stone, deep); }
         for (int s = 0; s < 4; s++)
         {
             var n = s < 2 ? h.Dir(s == 0 ? 1 : -1, 0) : h.Dir(0, s == 2 ? 1 : -1); var al = new Vector2(-n.y, n.x); float W = s < 2 ? h.d : h.w, D = s < 2 ? h.w : h.d; var m = C + n * D / 2; int bays = Mathf.Max(2, Mathf.RoundToInt(W / 3.4f)); float bay = W / bays;
@@ -27,7 +28,7 @@ public partial class World
             // 大门：台阶、门洞、雨棚
             for (int k = 0; k < 3; k++) Slab(props, deep, m + n * (0.9f - k * 0.3f), 0.08f + k * 0.15f, n, 5.2f - k * 0.5f, 0.16f, 1.8f - k * 0.6f); Slab(props, hand, m + n * 0.13f, 2.2f, n, 2.7f, 3.5f, 0.1f); Slab(props, stone, m + n * 0.35f, 4.3f, n, 4.0f, 0.5f, 0.8f); foreach (int k in new[] { -1, 1 }) props.Rod(stone, U(m + al * k * 1.7f + n * 0.55f, 0.4f), U(m + al * k * 1.7f + n * 0.55f, 4.1f), 0.28f, 0.24f, 10);
             for (float x = -W / 2 + 3; x < W / 2; x += 6) Glow(m + al * x + n * 1.2f, new Color(1, 0.70f, 0.36f), 0.55f, 9);
-            var N = U(n); var R = U(al);
+            if (mark != null) continue; var N = U(n); var R = U(al);
             if (kind < 0.34f)
             {
                 // 钟楼：方座、钟面、鼓座、铜绿穹顶

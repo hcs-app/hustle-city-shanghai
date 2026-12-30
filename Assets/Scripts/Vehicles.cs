@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// 用代码做的电瓶车和小汽车。车头朝 +z，地面 y=0
@@ -5,31 +6,47 @@ public static class Vehicles
 {
     static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
 
-    public class Ebike { public Transform root, front, wheelF, wheelB; public GameObject box; public Vector3 GripL => front.TransformPoint(V(-0.29f, 0.62f, -0.13f)); public Vector3 GripR => front.TransformPoint(V(0.29f, 0.62f, -0.13f)); }
+    public class Ebike { public Transform root, front, wheelF, wheelB, hold; public GameObject box; public float rad = 0.23f; public Vector3 grip = V(0.29f, 0.62f, -0.13f), sit = V(0, 0.86f, -0.26f), foot = V(0.105f, 0.43f, 0.16f); Transform Hold => hold ? hold : front; public Vector3 GripL => Hold.TransformPoint(V(-grip.x, grip.y, grip.z)); public Vector3 GripR => Hold.TransformPoint(grip); public bool Real => hold; }
 
+    /// 路边成排停着的用粗一点的，省性能
+    public static bool Rough;
+    /// 送货箱
+    static void Crate(Ebike e, Vector3 at)
+    {
+            Material yellow = Models.Mat("F2B90F", 0.35f), dark = Models.Mat("2A2B2E", 0.3f);
+            var s = new Shape(); s.Prism(yellow, V(0, 0.235f, 0), V(0.46f, 0.43f, 0.44f), 0.98f, 0.98f).Box(dark, V(0, 0.46f, 0), V(0.475f, 0.035f, 0.455f)).Box(dark, V(0, 0.02f, 0), V(0.47f, 0.03f, 0.45f)); foreach (int k in new[] { -1, 1 }) s.Box(Models.Mat("F4F4F0", 0.6f, 0.5f), V(k * 0.231f, 0.13f, 0), V(0.004f, 0.03f, 0.42f)); s.Box(Models.Mat("F4F4F0", 0.6f, 0.5f), V(0, 0.13f, -0.222f), V(0.44f, 0.03f, 0.004f));
+            e.box = s.Make("Box", e.root); e.box.transform.localPosition = at; foreach (int k in new[] { 0, 1, -1 }) { var t = Signs.Text("快达", 0.19f, new Color(0.01f, 0.01f, 0.01f), 1, e.box.transform); t.localPosition = k == 0 ? V(0, 0.28f, -0.226f) : V(k * 0.236f, 0.28f, 0); t.localRotation = Quaternion.Euler(0, k == 0 ? 0 : -90 * k, 0); }
+    }
     public static Ebike MakeEbike(string paint, bool courier)
     {
-        Material body = Models.Mat(paint, 0.7f), black = Models.Mat("17181A", 0.35f), rubber = Models.Mat("0E0E0F", 0.15f), steel = Models.Mat("A9AEB2", 0.75f, 0, 0.8f), seat = Models.Mat("201D1C", 0.45f), white = Models.Mat("FFF6E0", 0.3f, 5), red = Models.Mat("FF2A1C", 0.3f, 2.4f), yellow = Models.Mat("F2B90F", 0.35f), dark = Models.Mat("2A2B2E", 0.3f);
+        if (CarKit.HasReal("bike"))   // 有模型文件就用模型，没有才自己画
+        {
+            Ebike r; if (Rough) { r = new Ebike { root = CarKit.BikeRough(paint), front = new GameObject("Front").transform }; r.front.SetParent(r.root, false); } else { r = CarKit.Bike(paint); r.sit = V(0, 0.93f, -0.24f); r.foot = V(0.11f, 0.41f, 0.20f); }
+            if (courier) Crate(r, V(0, 0.87f, -0.62f)); return r;
+        }
+        Material body = Models.Mat(paint, 0.86f), black = Models.Mat("17181A", 0.35f), rubber = Models.Mat("0E0E0F", 0.15f), steel = Models.Mat("A9AEB2", 0.75f, 0, 0.8f), seat = Models.Mat("201D1C", 0.45f), white = Models.Mat("FFF6E0", 0.3f, 5), red = Models.Mat("FF2A1C", 0.3f, 2.4f), yellow = Models.Mat("F2B90F", 0.35f), dark = Models.Mat("2A2B2E", 0.3f);
         var e = new Ebike { root = new GameObject("Ebike").transform }; var s = new Shape();
         // 踏板、座桶、后尾
-        Vector3[] Ring(float z, float w, float y0, float y1, float r = 0.75f) => new[] { V(w, y0, z), V(w * 1.05f, (y0 + y1) / 2, z), V(w * r, y1, z), V(-w * r, y1, z), V(-w * 1.05f, (y0 + y1) / 2, z), V(-w, y0, z) };
-        void Hull(Material m, params Vector3[][] r) { s.Loft(m, r); var a = (Vector3[])r[0].Clone(); System.Array.Reverse(a); s.Poly(m, a).Poly(m, r[r.Length - 1]); }
+        Vector3[] Ring(float z, float w, float y0, float y1, float r = 0.75f) { int n = Rough ? 8 : 18; var q = new Vector3[n]; for (int k = 0; k < n; k++) { float a = (k + 0.5f) / n * Mathf.PI * 2, cs = Mathf.Cos(a), sn = Mathf.Sin(a); float x = Mathf.Sign(cs) * Mathf.Pow(Mathf.Abs(cs), 0.55f), y = Mathf.Sign(sn) * Mathf.Pow(Mathf.Abs(sn), 0.55f); q[k] = V(x * w * 1.05f * Mathf.Lerp(1, y > 0 ? r : 0.95f, Mathf.Abs(y)), (y0 + y1) / 2 + y * (y1 - y0) / 2, z); } return q; }
+        void Hull(Material m, params Vector3[][] r)
+        {
+            if (!Rough) { int c = r.Length; var f = new List<Vector3[]>(); for (int i = 0; i + 1 < c; i++) for (int u = 0; u < 5; u++) { float t = u / 5f; var q = new Vector3[r[0].Length]; for (int k = 0; k < q.Length; k++) { Vector3 a0 = r[Mathf.Max(0, i - 1)][k], b0 = r[i][k], c0 = r[i + 1][k], d0 = r[Mathf.Min(c - 1, i + 2)][k]; q[k] = b0 + 0.5f * t * (c0 - a0 + t * (2 * a0 - 5 * b0 + 4 * c0 - d0 + t * (3 * (b0 - c0) + d0 - a0))); } f.Add(q); } f.Add(r[c - 1]); r = f.ToArray(); }
+            s.Loft(m, r); var a = (Vector3[])r[0].Clone(); System.Array.Reverse(a); s.Poly(m, a).Poly(m, r[r.Length - 1]); }
         Hull(body, Ring(-0.14f, 0.13f, 0.24f, 0.36f, 0.95f), Ring(0.30f, 0.15f, 0.22f, 0.33f, 0.95f), Ring(0.44f, 0.12f, 0.24f, 0.42f, 0.9f)); s.Box(black, V(0, 0.338f, 0.12f), V(0.25f, 0.012f, 0.36f));
         Hull(body, Ring(-0.74f, 0.05f, 0.60f, 0.70f), Ring(-0.55f, 0.12f, 0.46f, 0.70f), Ring(-0.28f, 0.14f, 0.28f, 0.70f), Ring(-0.10f, 0.12f, 0.27f, 0.68f));
         Hull(seat, Ring(-0.62f, 0.10f, 0.70f, 0.77f), Ring(-0.40f, 0.14f, 0.69f, 0.80f, 0.85f), Ring(-0.15f, 0.12f, 0.68f, 0.78f, 0.85f), Ring(-0.02f, 0.07f, 0.68f, 0.74f));
         s.Rod(steel, V(-0.09f, 0.27f, -0.62f), V(-0.10f, 0.40f, -0.25f), 0.022f).Rod(steel, V(0.09f, 0.27f, -0.62f), V(0.10f, 0.40f, -0.25f), 0.022f).Rod(steel, V(-0.10f, 0.30f, -0.60f), V(-0.11f, 0.62f, -0.50f), 0.026f).Rod(steel, V(0.10f, 0.30f, -0.60f), V(0.11f, 0.62f, -0.50f), 0.026f);
         s.Box(red, V(0, 0.63f, -0.755f), V(0.13f, 0.05f, 0.02f)).Box(Models.Mat("E8E8E4", 0.3f, 0.25f), V(0, 0.50f, -0.72f), V(0.20f, 0.13f, 0.01f)).Rod(steel, V(-0.12f, 0.22f, 0.02f), V(-0.24f, 0.03f, -0.05f), 0.012f);
-        s.Rod(black, V(-0.12f, 0.72f, -0.58f), V(-0.12f, 0.76f, -0.86f), 0.012f).Rod(black, V(0.12f, 0.72f, -0.58f), V(0.12f, 0.76f, -0.86f), 0.012f).Rod(black, V(-0.12f, 0.76f, -0.86f), V(0.12f, 0.76f, -0.86f), 0.012f); s.Make("Body", e.root);
+        s.Rod(black, V(-0.12f, 0.72f, -0.58f), V(-0.12f, 0.76f, -0.86f), 0.012f).Rod(black, V(0.12f, 0.72f, -0.58f), V(0.12f, 0.76f, -0.86f), 0.012f).Rod(black, V(-0.12f, 0.76f, -0.86f), V(0.12f, 0.76f, -0.86f), 0.012f); foreach (int k in new[] { -1, 1 }) s.Rod(Models.Mat("FF9A1E", 0.5f, 0.6f), V(k * 0.10f, 0.60f, -0.735f), V(k * 0.17f, 0.60f, -0.745f), 0.018f, -1, 6).Rod(rubber, V(k * 0.13f, 0.30f, 0.02f), V(k * 0.20f, 0.30f, 0.02f), 0.018f, -1, 6); s.Make("Body", e.root);
         if (courier)
         {
-            s = new Shape(); s.Prism(yellow, V(0, 0.235f, 0), V(0.46f, 0.43f, 0.44f), 0.98f, 0.98f).Box(dark, V(0, 0.46f, 0), V(0.475f, 0.035f, 0.455f)).Box(dark, V(0, 0.02f, 0), V(0.47f, 0.03f, 0.45f)); foreach (int k in new[] { -1, 1 }) s.Box(Models.Mat("F4F4F0", 0.6f, 0.5f), V(k * 0.231f, 0.13f, 0), V(0.004f, 0.03f, 0.42f)); s.Box(Models.Mat("F4F4F0", 0.6f, 0.5f), V(0, 0.13f, -0.222f), V(0.44f, 0.03f, 0.004f));
-            e.box = s.Make("Box", e.root); e.box.transform.localPosition = V(0, 0.775f, -0.70f); foreach (int k in new[] { 0, 1, -1 }) { var t = Signs.Text("快达", 0.19f, new Color(0.01f, 0.01f, 0.01f), 1, e.box.transform); t.localPosition = k == 0 ? V(0, 0.28f, -0.226f) : V(k * 0.236f, 0.28f, 0); t.localRotation = Quaternion.Euler(0, k == 0 ? 0 : -90 * k, 0); }
+            Crate(e, V(0, 0.775f, -0.70f));
         }
         e.front = new GameObject("Front").transform; e.front.SetParent(e.root, false); e.front.localPosition = V(0, 0.36f, 0.50f); s = new Shape();
         // 前围板、车把、大灯、后视镜；坐标相对转向轴
-        Hull(body, Ring(0.055f, 0.15f, -0.08f, 0.36f, 0.72f), Ring(0.10f, 0.13f, -0.10f, 0.38f, 0.65f)); s.Prism(body, V(0, 0.45f, 0.02f), V(0.26f, 0.20f, 0.17f), 0.8f, 0.7f).Box(white, V(0, 0.45f, 0.108f), V(0.13f, 0.075f, 0.02f)).Box(Models.Mat("4FE0C8", 0.4f, 1.3f), V(0, 0.565f, -0.02f), V(0.12f, 0.008f, 0.06f));
+        Hull(body, Ring(0.055f, 0.15f, -0.08f, 0.36f, 0.72f), Ring(0.10f, 0.13f, -0.10f, 0.38f, 0.65f)); Hull(body, Ring(-0.075f, 0.10f, 0.37f, 0.54f, 0.8f), Ring(0, 0.135f, 0.345f, 0.56f, 0.8f), Ring(0.07f, 0.12f, 0.355f, 0.55f, 0.8f), Ring(0.105f, 0.085f, 0.385f, 0.52f, 0.85f)); s.Rod(black, V(0, 0.455f, 0.085f), V(0, 0.455f, 0.116f), 0.068f, 0.064f, Rough ? 8 : 24).Rod(white, V(0, 0.455f, 0.10f), V(0, 0.455f, 0.120f), 0.052f, 0.046f, Rough ? 8 : 24).Box(Models.Mat("4FE0C8", 0.4f, 1.3f), V(0, 0.565f, -0.02f), V(0.12f, 0.008f, 0.06f));
         s.Rod(steel, V(0, -0.02f, 0.05f), V(0, 0.52f, -0.03f), 0.02f).Rod(black, V(-0.13f, 0.57f, -0.03f), V(-0.33f, 0.62f, -0.13f), 0.017f).Rod(black, V(0.13f, 0.57f, -0.03f), V(0.33f, 0.62f, -0.13f), 0.017f).Rod(black, V(-0.13f, 0.57f, -0.03f), V(0.13f, 0.57f, -0.03f), 0.018f);
-        foreach (int k in new[] { -1, 1 }) { s.Rod(black, V(k * 0.19f, 0.59f, -0.06f), V(k * 0.27f, 0.78f, -0.05f), 0.007f).Prism(black, V(k * 0.29f, 0.81f, -0.05f), V(0.12f, 0.075f, 0.02f), 0.9f, 1).Rod(steel, V(k * 0.065f, -0.05f, 0.09f), V(k * 0.065f, -0.12f, 0.16f), 0.018f).Rod(steel, V(k * 0.065f, -0.12f, 0.16f), V(k * 0.065f, -0.13f, 0.17f), 0.02f); }
+        foreach (int k in new[] { -1, 1 }) { s.Rod(black, V(k * 0.19f, 0.59f, -0.06f), V(k * 0.27f, 0.78f, -0.05f), 0.007f).Rod(black, V(k * 0.285f, 0.815f, -0.030f), V(k * 0.285f, 0.815f, -0.055f), 0.036f, 0.055f, Rough ? 8 : 20).Rod(steel, V(k * 0.285f, 0.815f, -0.054f), V(k * 0.285f, 0.815f, -0.057f), 0.049f, -1, Rough ? 8 : 20).Rod(steel, V(k * 0.065f, -0.05f, 0.09f), V(k * 0.065f, -0.12f, 0.16f), 0.018f).Rod(steel, V(k * 0.065f, -0.12f, 0.16f), V(k * 0.065f, -0.13f, 0.17f), 0.02f); }
         Hull(body, Ring(0.02f, 0.05f, 0.04f, 0.09f), Ring(0.17f, 0.065f, 0.08f, 0.13f), Ring(0.34f, 0.05f, 0.02f, 0.07f)); s.Box(black, V(0, 0.62f, 0.0f), V(0.075f, 0.15f, 0.012f)).Box(Models.Mat("7FB6FF", 0.5f, 1.1f), V(0, 0.62f, -0.008f), V(0.066f, 0.135f, 0.004f)); s.Make("Bar", e.front);
         Transform W(Transform p, Vector3 at) { var q = new Shape(); q.Wheel(rubber, black, Vector3.zero, 0.23f, 0.085f); for (int k = 0; k < 5; k++) { float a = k * Mathf.PI * 0.4f; foreach (int i in new[] { -1, 1 }) q.Rod(steel, V(i * 0.040f, 0, 0), V(i * 0.037f, Mathf.Cos(a) * 0.145f, Mathf.Sin(a) * 0.145f), 0.012f, -1, 5); } var g = q.Make("Wheel", p).transform; g.localPosition = at; return g; }
         e.wheelF = W(e.front, V(0, -0.13f, 0.17f)); e.wheelB = W(e.root, V(0, 0.23f, -0.62f)); return e;
@@ -38,21 +55,15 @@ public static class Vehicles
     /// 巡逻车：白车蓝条，车顶红蓝灯轮流闪
     /// 公交车：自己设计的造型，米白车身、青绿裙边、车头电子路牌
     public const float BusL = 9.6f;
+    /// 路上实际的车长：模型是 12 米的城市公交，自己画的是 9.6 米
+    public static float BusLen => CarKit.HasReal("bus") ? 12.1f : BusL;
+    static int busNo; static readonly string[] BusHue = { "2E8C86", "DCDFDC", "2C62A8", "B3262B" };
     public static Transform MakeBus(string line)
     {
-        const float L = BusL, W = 2.35f; var root = new GameObject("Bus").transform; var s = new Shape(); Material body = Models.Mat("D9D6C8", 0.75f, 0, 0.2f), skirt = Models.Mat("0C6E6A", 0.7f, 0, 0.2f), glass = Models.Mat("16252B", 0.95f, 0.12f), lit = Models.Mat("FFE9C4", 0.3f, 0.7f), black = Models.Mat("121315", 0.3f), rubber = Models.Mat("0D0D0E", 0.1f), hub = Models.Mat("9BA0A4", 0.7f, 0, 0.8f), head = Models.Mat("FFF3D8", 0.4f, 7), tail = Models.Mat("FF1E14", 0.4f, 2.5f);
-        s.Box(skirt, V(0, 0.62f, 0), V(W, 0.62f, L)).Box(body, V(0, 1.12f, 0), V(W, 0.40f, L)).Box(lit, V(0, 1.78f, 0), V(W - 0.10f, 0.94f, L - 0.10f)).Prism(body, V(0, 2.50f, 0), V(W, 0.52f, L), 0.90f, 0.98f).Box(black, V(0, 2.84f, -L * 0.18f), V(1.5f, 0.18f, 2.6f));
-        foreach (int k in new[] { -1, 1 })
-        {
-            float x = k * W / 2; for (int j = 0; j <= 6; j++) s.Box(j == 0 || j == 6 ? body : black, V(x - k * 0.03f, 1.78f, -L / 2 + 0.08f + j * (L - 0.16f) / 6), V(0.08f, 0.96f, 0.16f)); s.Box(glass, V(x - k * 0.045f, 1.42f, 0), V(0.03f, 0.20f, L - 0.3f));
-            foreach (float z in new[] { L * 0.30f, -L * 0.28f }) { s.Rod(black, V(x - k * 0.06f, 0.50f, z), V(x + k * 0.006f, 0.50f, z), 0.58f, -1, 16).Rod(rubber, V(x - k * 0.30f, 0.48f, z), V(x + k * 0.02f, 0.48f, z), 0.48f, -1, 16).Rod(hub, V(x + k * 0.015f, 0.48f, z), V(x + k * 0.035f, 0.48f, z), 0.25f, -1, 12); }
-            s.Box(head, V(k * 0.86f, 0.74f, L / 2 + 0.01f), V(0.36f, 0.16f, 0.05f)).Box(tail, V(k * 0.98f, 1.02f, -L / 2 - 0.01f), V(0.18f, 0.42f, 0.05f)).Rod(black, V(k * 1.10f, 2.35f, L / 2 - 0.1f), V(k * 1.38f, 2.10f, L / 2 + 0.22f), 0.03f, -1, 5).Box(black, V(k * 1.38f, 1.92f, L / 2 + 0.22f), V(0.16f, 0.36f, 0.08f));
-        }
-        // 右侧两扇门、前后挡风、前后路牌
-        foreach (float z in new[] { L * 0.42f, 0.2f }) { s.Box(black, V(W / 2 + 0.01f, 1.32f, z), V(0.04f, 1.95f, 1.06f)); foreach (int k in new[] { -1, 1 }) s.Box(glass, V(W / 2 + 0.035f, 1.36f, z + k * 0.26f), V(0.02f, 1.72f, 0.44f)); }
-        s.Box(glass, V(0, 1.72f, L / 2 + 0.01f), V(W - 0.24f, 1.16f, 0.05f)).Box(glass, V(0, 1.85f, -L / 2 - 0.01f), V(W - 0.5f, 0.74f, 0.05f)).Box(black, V(0, 2.50f, L / 2 + 0.005f), V(1.7f, 0.34f, 0.06f)).Box(black, V(0, 2.46f, -L / 2 - 0.005f), V(0.9f, 0.30f, 0.06f));
-        s.Make("Body", root); Signs.Face.RequestCharactersInTexture(line, 64, FontStyle.Bold); foreach (int k in new[] { 1, -1 }) { var q = Signs.Text(line, 0.25f, new Color(1, 0.55f, 0.12f), 2.2f, root); q.localPosition = V(0, k > 0 ? 2.50f : 2.46f, k * (L / 2 + 0.05f)); q.localRotation = Quaternion.Euler(0, k > 0 ? 180 : 0, 0); }
-        return root;
+        if (!CarKit.HasReal("bus")) return BusKit.Make(line);
+        var t = CarKit.Bus(BusHue[busNo++ % BusHue.Length]); Signs.Face.RequestCharactersInTexture(line, 64, FontStyle.Bold); var led = new Color(1, 0.55f, 0.12f);
+        void L(float h, Vector3 at, float yaw) { var q = Signs.Text(line, h, led, 2.4f, t); q.localPosition = at; q.localRotation = Quaternion.Euler(0, yaw, 0); }
+        L(0.26f, V(0, 2.72f, 6.0f), 180); L(0.24f, V(0, 2.72f, -6.06f), 0); L(0.18f, V(1.30f, 2.55f, 3.9f), -90); return t;
     }
 
     public static Transform MakePatrol(out GameObject red, out GameObject blue)
@@ -69,7 +80,7 @@ public static class Vehicles
     /// 江鸥（虚构品牌）：1 轿车，2 SUV，3 跑车。前后都是一条贯穿的灯带
     public static Transform MakeGull(int kind, string hue = "")
     {
-        if (World.Real) return kind == 3 ? GullR.Make(hue == "" ? "B8330F" : hue) : kind == 1 ? CarKit.Sedan(hue == "" ? "4F7486" : hue) : CarKit.Pack("suv", hue, true, true, hue != "");
+        if (kind >= Life.Base) return CarKit.Real(Life.RealFile[kind - Life.Base], hue); if (World.Real) return kind == 3 ? GullR.Make(hue == "" ? "B8330F" : hue) : kind == 1 ? CarKit.Sedan(hue == "" ? "4F7486" : hue) : CarKit.Suv(hue);
         Material body = Models.Mat(hue != "" ? hue : new[] { "", "C9D6DC", "1F4A45", "D8481E" }[kind], 0.9f, 0, 0.3f), glass = Models.Mat("06080A", 0.97f), black = Models.Mat("101113", 0.4f), rubber = Models.Mat("0D0D0E", 0.1f), rim = Models.Mat(kind == 3 ? "3A3C40" : "AEB4B8", 0.8f, 0, 0.8f), head = Models.Mat("F2F7FF", 0.4f, 7), tail = Models.Mat("FF1A12", 0.4f, 3.5f), plate = Models.Mat("8FD0A0", 0.4f, 0.25f); var s = new Shape();
         // 每圈：z、半宽、底、腰线、顶、顶半宽
         float[][] B = kind == 1 ? new[] { new[] { -2.44f, .70f, .40f, .84f, .94f, .56f }, new[] { -2.30f, .86f, .27f, .92f, 1.03f, .70f }, new[] { -1.6f, .94f, .20f, .93f, 1.03f, .78f }, new[] { 0, .95f, .18f, .90f, .98f, .80f }, new[] { 1.2f, .94f, .19f, .84f, .92f, .76f }, new[] { 2.0f, .88f, .22f, .72f, .79f, .66f }, new[] { 2.42f, .70f, .32f, .58f, .63f, .50f } }
@@ -92,13 +103,14 @@ public static class Vehicles
     }
 
     public static readonly string[] Paints = { "E9EAEC", "1B1C1F", "8C9298", "2D4A73", "7E1F22", "C9CCD0" };
-    static int next; static readonly string[] Kinds = { "sedan", "hatchback", "wagon", "sedan", "compact", "suv", "minivan", "sedan" };
+    static int next, turnReal; static readonly string[] OnRoad = { "my", "su7", "et7", "m3", "yu7", "es7", "my", "m9", "mx", "ms", "m3", "ct", "g63", "su7", "tur", "my", "bent", "et7", "ghost", "m3", "f8", "yu7", "rev" }; static readonly string[] Kinds = { "sedan", "hatchback", "wagon", "sedan", "compact", "suv", "minivan", "sedan" };
+    /// 出租车顶灯
+    public static void TaxiTop(Transform c) { var k = new Shape(); k.Prism(Models.Mat("FFF0C8", 0.3f, 2.2f), V(0, 1.49f, -0.15f), V(0.52f, 0.15f, 0.17f), 0.85f, 0.6f); k.Make("Sign", c); foreach (int d in new[] { 0, 1 }) { var q = Signs.Text("出租", 0.12f, new Color(0.6f, 0.05f, 0.03f), 1, c); q.localPosition = V(0, 1.49f, d == 0 ? -0.24f : -0.06f); q.localRotation = Quaternion.Euler(0, d * 180, 0); } }
     public static Transform MakeCar(string paint, bool taxi, bool lights, bool own = false)
     {
         if (World.Real)
         {
-            var c = CarKit.Pack(own || taxi ? "sedan" : Kinds[next++ % Kinds.Length], taxi ? "12A5A0" : paint, lights, own); if (!taxi) return c;
-            var k = new Shape(); k.Prism(Models.Mat("FFF0C8", 0.3f, 2.2f), V(0, 1.49f, -0.15f), V(0.52f, 0.15f, 0.17f), 0.85f, 0.6f); k.Make("Sign", c); foreach (int d in new[] { 0, 1 }) { var q = Signs.Text("出租", 0.12f, new Color(0.6f, 0.05f, 0.03f), 1, c); q.localPosition = V(0, 1.49f, d == 0 ? -0.24f : -0.06f); q.localRotation = Quaternion.Euler(0, d * 180, 0); } return c;
+            string kind = own || taxi ? "sedan" : Kinds[next++ % Kinds.Length], hue = taxi ? "12A5A0" : paint; if (!own && !taxi && next % 3 == 0) { string rk = OnRoad[turnReal++ % OnRoad.Length]; if (CarKit.HasReal(rk)) { kind = "real:" + rk; hue = turnReal % 2 == 0 ? "" : paint; } } else { string rk = kind switch { "hatchback" => "dolphin", "wagon" => "rs6", "compact" => "mini", "minivan" => "z009", _ => null }; if (rk != null && CarKit.HasReal(rk)) { kind = "real:" + rk; hue = next % 2 == 0 ? "" : paint; } } var c = kind.StartsWith("real:") ? CarKit.Real(kind.Substring(5), hue, true, lights) : kind == "suv" ? CarKit.Suv(hue, true, lights) : CarKit.Pack(kind, hue, lights, own); if (!own) { var f = c.gameObject.AddComponent<Fine>(); f.paint = hue; f.kind = kind; f.taxi = taxi; f.far = c.GetComponentsInChildren<Renderer>(); } if (taxi) { TaxiTop(c); c.GetComponent<Fine>().far = c.GetComponentsInChildren<Renderer>(); } return c;
         }
         Material body = Models.Mat(taxi ? "12A5A0" : paint, 0.85f, 0, 0.25f), glass = Models.Mat("07090B", 0.96f), black = Models.Mat("121315", 0.3f), hub = Models.Mat("9BA0A4", 0.7f, 0, 0.8f), rubber = Models.Mat("0D0D0E", 0.1f), chrome = Models.Mat("C8CCD0", 0.9f, 0, 0.9f);
         Material head = Models.Mat("FFF3D8", 0.4f, lights ? 7 : 0.05f), tail = Models.Mat("FF1E14", 0.4f, lights ? 3 : 0.12f); var s = new Shape();

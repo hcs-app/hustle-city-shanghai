@@ -17,3 +17,7 @@ Assets/Resources/Clips*
 Assets/Resources/Street*
 # macOS 自带语音，不能公开分发；没有它们游戏照常运行
 Assets/Resources/v_*.wav*
+# 真车模型只在自己电脑上用，不上传
+/data/Real/
+Assets/Resources/Car/real_*
+Dist/

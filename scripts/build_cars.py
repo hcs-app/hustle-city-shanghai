@@ -62,7 +62,7 @@ for nm, M, q in items:
     o = mesh2[id(q)].lower(); names.append(o + ':' + mats[q['material']]['name']); 
     if any(k in o for k in ('engine', 'escape-pipes', 'frame-front')): continue
     if o.startswith('generic-'): wh.append((M, q)); continue
-    g.add(out, (0, mats[q['material']]['name']), M, q, f)
+    g.add(out, (-1 if o.startswith('door-front') and '-l' in o[10:] or o.startswith(('side-mirror-l', 'side-mirror-trim-l')) else 0, mats[q['material']]['name']), M, q, f)   # -1 是驾驶座的门
 def mid(M, q): a = g.g['accessors'][q['attributes']['POSITION']]; return f([sum(M[c*4+r] * (a['min'][c] + a['max'][c]) / 2 for c in range(3)) + M[12+r] for r in range(3)], 1)
 cs = {}
 for M, q in wh: c = mid(M, q); cs.setdefault((c[2] > 0, c[0] > 0), []).append((c, M, q))

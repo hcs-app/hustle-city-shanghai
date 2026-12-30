@@ -1,6 +1,6 @@
 Shader "Hupiao/Ground"
 {
-    Properties { _Asph("", 2D) = "gray" {} _AsphN("", 2D) = "bump" {} _Pave("", 2D) = "gray" {} }
+    Properties { _Asph("", 2D) = "gray" {} _AsphN("", 2D) = "bump" {} _Pave("", 2D) = "gray" {} _Grass("", 2D) = "gray" {} }
     SubShader
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry+10" } Stencil { Ref 1 Comp NotEqual }
@@ -8,7 +8,7 @@ Shader "Hupiao/Ground"
         #pragma surface surf Standard nolightmap
         #pragma target 3.5
         #include "Common.cginc"
-        sampler2D _Asph, _AsphN, _Pave, _Ground, _Refl, _FarWater;
+        sampler2D _Asph, _AsphN, _Pave, _Grass, _Ground, _Refl, _FarWater;
         struct Input { float3 worldPos; float4 screenPos; };
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
@@ -24,7 +24,7 @@ Shader "Hupiao/Ground"
             float2 pc = floor(p / float2(5.5, 3.2)); float2 pf = frac(p / float2(5.5, 3.2)); float patch = step(h21(pc + 4), 0.10) * step(0.12, pf.x) * step(pf.x, 0.9) * step(0.15, pf.y) * step(pf.y, 0.85); float crack = smoothstep(0.018, 0.004, abs(fbm(p * 0.42 + 21) - 0.52)) * smoothstep(0.45, 0.65, fbm(p * 0.09 + 3)) * saturate(1.5 - dist / 40); float oil = smoothstep(0.66, 0.80, fbm(p * 0.8 + 31)); float edge = smoothstep(-0.9, -0.05, m.r);
             asph *= lerp(1, 0.62, patch) * (1 - 0.6 * crack) * (1 - 0.35 * oil); asph = lerp(asph, float3(0.135, 0.125, 0.110) * lerp(0.7, 1.2, fbm(p * 4)), edge * 0.55); float3 alb = lerp(pave, asph, road); alb = lerp(alb, 0.12 * lerp(0.6, 1.1, fbm(p * 3)), curb * 0.75 * (1 - water)); alb *= lerp(0.45, 1, saturate(m.b / 2.2));
             // 草地和园里弯弯的石板路
-            float path = smoothstep(0.030, 0.018, abs(vnoise(p * 0.028 + 5) - 0.5)); float grass = inside * smoothstep(0.4, 0.6, m4.a) * (1 - road) * (1 - water) * (1 - path) * smoothstep(0.3, 1.2, m.b); float blade = fbm(p * 14); alb = lerp(alb, lerp(float3(0.030, 0.055, 0.018), float3(0.085, 0.115, 0.040), blade) * lerp(0.7, 1.2, fbm(p * 0.5)), grass);
+            float path = smoothstep(0.030, 0.018, abs(vnoise(p * 0.028 + 5) - 0.5)); float grass = inside * smoothstep(0.4, 0.6, m4.a) * (1 - road) * (1 - water) * (1 - path) * smoothstep(0.3, 1.2, m.b); float blade = dot(tex2D(_Grass, p * 0.5).rgb, 0.3333) / 0.246; alb = lerp(alb, float3(0.058, 0.085, 0.029) * clamp(lerp(blade, blade * blade, 0.5), 0.25, 2.4) * lerp(0.7, 1.25, fbm(p * 0.5)), grass);
             float damp = max(_Wet, 1 - _Day); float pud = damp * smoothstep(lerp(0.50, 0.36, _Wet), lerp(0.66, 0.56, _Wet), fbm(p * lerp(0.23, 0.12, road) + 11)) * (1 - grass); float3 nt = UnpackNormal(tex2D(_AsphN, p * 0.21)); float2 nr = nt.xy * lerp(0.9, 0.05, pud);
             // 雨点打出的一圈圈涟漪
             if (_Rain > 0.02 && dist < 22) { float2 rp = 0; for (int q = 0; q < 2; q++) { float2 gp = p * (2.3 + q * 1.1) + q * 17, id = floor(gp), f = frac(gp) - 0.5; float ph = h21(id + q * 9), t = frac(_Time.y * 1.3 + ph); f -= (float2(h21(id + 3), h21(id + 8)) - 0.5) * 0.5; float l = length(f), ring = sin((l - t * 0.42) * 46) * smoothstep(0.07, 0, abs(l - t * 0.42)) * (1 - t); rp += f / (l + 0.02) * ring; } nr += rp * _Rain * lerp(0.25, 0.9, pud) * saturate(1.4 - dist / 16); }

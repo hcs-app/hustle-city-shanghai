@@ -12,6 +12,7 @@ Shader "Hupiao/Shop"
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
             #include "Common.cginc"
+            sampler2D _Diners;
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float4 c : COLOR; float3 w : TEXCOORD1; float3 n : TEXCOORD2; UNITY_FOG_COORDS(3) };
             v2f vert(appdata_full v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.uv = v.texcoord.xy; o.c = v.color; o.w = mul(unity_ObjectToWorld, v.vertex).xyz; o.n = UnityObjectToWorldNormal(v.normal); UNITY_TRANSFER_FOG(o, o.pos); return o; }
             // 货架上的一格：同一种货连着摆几件，瓶、罐、盒、袋四种轮廓。返回颜色，far 越大越只剩平均色
@@ -56,7 +57,14 @@ Shader "Hupiao/Shop"
                 // 饭店：白瓷砖墙、一排菜单灯箱、灶台和两排桌子
                 float tile = max(step(frac(q.x / 0.3), 0.05), step(frac(q.y / 0.3), 0.05)) * (1 - far); float menu = step(1.75, q.y) * step(q.y, 2.45) * step(0.06, frac(q.x / 1.1)); float words = step(0.45, h21(floor(q / float2(0.07, 0.11)) + seed)) * step(0.35, frac(q.y / 0.11)) * step(0.2, frac(q.x / 1.1));
                 float3 eat = side.z > 0.5 ? c : lerp(float3(0.62, 0.58, 0.50), 0.36, tile) * (q.y < 1.0 ? 0.45 : 0.8); eat = lerp(eat, lerp(float3(1.0, 0.72, 0.30), float3(0.45, 0.03, 0.02), words), menu * step(side.z, 0.5) * (side.x > 0.5 ? 1 : 0.25)); eat = lerp(eat, float3(0.36, 0.37, 0.38), step(q.y, 0.95) * step(side.z, 0.5) * step(0.5, side.x));
-                float tz = 1.7, tt = tz / max(d.z, 0.06); float2 tp = i.uv + d.xy * tt; float in_ = step(0, tp.x) * step(tp.x, W) * step(0, tp.y); float table = step(0.68, tp.y) * step(tp.y, 0.76) * step(0.18, frac(tp.x / 1.5)), leg = step(tp.y, 0.68) * step(abs(frac(tp.x / 1.5) - 0.59), 0.03); eat = lerp(eat, float3(0.40, 0.20, 0.09), saturate(table + leg) * in_); c = lerp(c, eat, food);
+                float tz = 1.7, tt = tz / max(d.z, 0.06); float2 tp = i.uv + d.xy * tt; float in_ = step(0, tp.x) * step(tp.x, W) * step(0, tp.y); float table = step(0.68, tp.y) * step(tp.y, 0.76) * step(0.18, frac(tp.x / 1.5)), leg = step(tp.y, 0.68) * step(abs(frac(tp.x / 1.5) - 0.59), 0.03); eat = lerp(eat, float3(0.40, 0.20, 0.09), saturate(table + leg) * in_);
+                // 两排桌子、凳子、碗，和坐着吃饭的人影
+                for (int rw = 0; rw < 2; rw++)
+                {
+                    float z2 = rw == 0 ? 3.1 : 1.25; if (z2 > h.z) continue; float2 e2 = i.uv + d.xy * (z2 / max(d.z, 0.06)); if (e2.x < 0 || e2.x > W || e2.y < 0) continue; float cl = floor(e2.x / 1.5), x2 = frac(e2.x / 1.5) * 1.5 - 0.75, id2 = h21(float2(cl, rw * 7 + seed)); float3 top2 = lerp(float3(0.42, 0.24, 0.12), float3(0.55, 0.50, 0.42), step(0.6, id2));
+                    if (abs(x2) < 0.50 && abs(e2.y - 0.73) < 0.025) eat = top2; else if (abs(abs(x2) - 0.44) < 0.022 && e2.y < 0.71) eat = 0.06; else if (abs(e2.y - 0.79) < 0.035 && abs(abs(x2) - 0.18) < 0.085 - (0.82 - e2.y) * 0.6) eat = 0.72; else if (abs(x2 - 0.02) < 0.028 && e2.y > 0.75 && e2.y < 0.92) eat = float3(0.5, 0.06, 0.04);
+                    for (int sd = -1; sd <= 1; sd += 2) { float who = h21(float2(cl * 2 + sd, rw * 3 + seed + 1.7)); float2 b2 = float2(x2 - sd * 0.60, e2.y); if (abs(b2.x) < 0.15 && abs(b2.y - 0.44) < 0.025 || abs(abs(b2.x) - 0.12) < 0.014 && b2.y < 0.43) eat = float3(0.45, 0.07, 0.05); if (who < 0.55) { float2 sp = float2(b2.x * -sd / 1.3 + 0.5, b2.y / 1.4); if (sp.x > 0.01 && sp.x < 0.99 && sp.y < 0.99) { float4 man = tex2Dlod(_Diners, float4((floor(who * 9.09) % 5 + sp.x) / 5, sp.y, 0, far * 3)); if (man.a > 0.5) eat = man.rgb * (0.8 + 0.5 * frac(who * 31)); } } }
+                } c = lerp(c, eat, food);
                 // 别的店：靠一边的收银台，或者中间一排矮货架
                 if (type != 1)
                 {

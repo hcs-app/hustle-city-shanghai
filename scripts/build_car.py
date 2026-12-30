@@ -16,10 +16,11 @@ W = ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR']; center = {}; G =
 def walk(i, M, part):
     n = g['nodes'][i]; name = n.get('name', ''); L0 = local(n); M = mul(M, [1,0,0,0, 0,1,0,0, 0,0,1,0] + list(L0[12:]) if name in W else L0)  # 轮子原本打了方向，这里摆正
     if name in W: part = W.index(name) + 1; center[part] = (-M[12], M[13], M[14])
+    if name == 'BodyDoorLColor1': part = -1   # 驾驶座的门
     if 'mesh' in n and name not in ('InteriorSteeringEmblem', 'License Plate'):
         for q in g['meshes'][n['mesh']]['primitives']:
             at = q['attributes']; P = read(at['POSITION']); N = read(at['NORMAL']); T = read(at['TEXCOORD_0']) if 'TEXCOORD_0' in at else [(0, 0)] * len(P); I = [k[0] for k in read(q['indices'])]
-            pad = 'BrakePad' in name; p2 = 0 if pad else part; key = (p2, q['material']); vs, tr = G.setdefault(key, ([], [])); b = len(vs); c = center.get(p2, (0, 0, 0))
+            pad = 'BrakePad' in name; p2 = 0 if pad and part > 0 else part; key = (p2, q['material']); vs, tr = G.setdefault(key, ([], [])); b = len(vs); c = center.get(p2, (0, 0, 0))
             for p, m, t in zip(P, N, T):
                 x, y, z = (M[r] * p[0] + M[4 + r] * p[1] + M[8 + r] * p[2] + M[12 + r] for r in range(3)); a, d, e = (M[r] * m[0] + M[4 + r] * m[1] + M[8 + r] * m[2] for r in range(3)); L = (a * a + d * d + e * e) ** .5 or 1
                 vs.append((-x - c[0], y - c[1], z - c[2], -a / L, d / L, e / L, t[0], 1 - t[1]))

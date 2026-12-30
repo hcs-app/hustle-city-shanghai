@@ -13,13 +13,13 @@ public class Shop { public Vector2 at, n, wall; public float width, seed; public
 public class Door { public Vector2 at, n, wall; public string addr; }
 
 /// 真实街区：楼、路、水的位置，碰撞和找路，以及店铺和门牌放在哪。坐标 Vector2 = (X 东, Z 北)
-public class City
+public partial class City
 {
     public const int GX0 = -385, GZ0 = -400, GW = 790, GH = 840;           // 能活动的范围，一格一米
     public readonly List<House> houses = new List<House>(), far = new List<House>(); public readonly List<Road> roads = new List<Road>(); public readonly List<Vector2[]> water = new List<Vector2[]>();
     public readonly List<Shop> shops = new List<Shop>(); public readonly List<Door> doors = new List<Door>();
     public readonly byte[] cell = new byte[GW * GH];                        // 0 不能走，1 靠墙，2 宽敞，3 马路
-    readonly Dictionary<int, List<House>> bucket = new Dictionary<int, List<House>>(); bool[] main, drive; public readonly bool[] bridge = new bool[GW * GH]; readonly List<Vector3> spots = new List<Vector3>();
+    readonly Dictionary<int, List<House>> bucket = new Dictionary<int, List<House>>(); bool[] main, drive; readonly bool[] shy = new bool[GW * GH]; public static bool Dodge = true; public readonly bool[] bridge = new bool[GW * GH]; readonly List<Vector3> spots = new List<Vector3>();
     static readonly string[] Food = { "阿婆生煎", "老弄堂面馆", "胖哥烧烤", "黄鱼面馆", "沪香小笼", "隆记猪脚饭", "川味麻辣烫", "奶茶研究所", "老街馄饨", "福气烧腊", "兰州拉面", "黄焖鸡米饭", "阿强炒饭", "葱油饼大王", "重庆小面", "深夜砂锅" };
     static readonly string[] Other = { "便民超市", "烟酒茶", "四季水果", "兰姐理发", "五金杂货", "24小时便利", "旺旺打印", "平价药房", "手机维修", "裁缝铺", "福利彩票", "钟表眼镜", "文具用品", "足浴养生", "房产中介", "洗衣店" };
     static readonly string[] Lanes = { "平安里", "福康里", "同德里", "永兴里", "仁和里", "吉祥里", "安乐坊", "长春里" };
@@ -56,20 +56,26 @@ public class City
         foreach (var q in b.near)
         {
             // 楼的外形是取的矩形，会压到马路，压到就缩一点；缩不开就不要
-            var h = H(q); int k = 0; for (; k < 9 && Mathf.Min(h.w, h.d) > 4 && OnRoad(h); k++) { h.w *= 0.9f; h.d *= 0.9f; }
-            if (k == 9 || Mathf.Min(h.w, h.d) <= 4 || InWater(new Vector2(h.x, h.z))) continue; houses.Add(h);
+            var h = H(q); if (h.kind == 9 && h.h < 100) { houses.Add(h); continue; } // 单独建模的楼，占地是真的，不缩
+            if (h.kind == 8) { Settle(ref h, () => H(q)); houses.Add(h); continue; } // 外滩老楼：压路就略缩、略挪，一定保留
+            if (h.kind == 3 && Mathf.Min(h.w, h.d) > 18 && !World.Plain && OnRoad(h)) continue; // 大楼切出来的块：压路就整块不要，不缩，免得块和块之间留窄缝卡住人
+            int k = 0; for (; k < 9 && Mathf.Min(h.w, h.d) > 4 && OnRoad(h); k++) { h.w *= 0.9f; h.d *= 0.9f; }
+            if (!World.Plain && h.kind != 3 && (k == 9 || Mathf.Min(h.w, h.d) <= 4) && Aside(H(q), b.near, out var side)) { h = side; k = 0; }
+            if (k == 9 || Mathf.Min(h.w, h.d) <= 4 || InWater(new Vector2(h.x, h.z)) || Stand(h)) continue; houses.Add(h);
         }
         foreach (var h in houses) { float R = Mathf.Sqrt(h.w * h.w + h.d * h.d) / 2 + 3; for (int i = Key(h.x - R); i <= Key(h.x + R); i++) for (int j = Key(h.z - R); j <= Key(h.z + R); j++) { int k = i * 1000 + j; if (!bucket.TryGetValue(k, out var l)) bucket[k] = l = new List<House>(); l.Add(h); } }
-        Ramps(); if (b.any) Dividers();
+        Ramps(); { var o = decks.OrderBy(r => r.cls).ThenByDescending(r => r.lanes).ThenByDescending(r => r.len).ToList(); decks.Clear(); decks.AddRange(o); } Bars(); Verge(); if (b.any) { Dividers(); Fences(); }
         for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++)
         {
             var p = new Vector2(GX0 + i + 0.5f, GZ0 + j + 0.5f); if (i < 2 || j < 2 || i > GW - 3 || j > GH - 3) continue; float d = Wall(p, 1.5f); if (d < 0.6f) continue;
             cell[i + j * GW] = (byte)(d < 1.5f ? 1 : 2);
         }
         for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) if (cell[i + j * GW] > 0 && Shore(i, j, 5)) cell[i + j * GW] = 0;
-        foreach (var r in roads.Where(r => !r.over)) Along(r, 1, (p, d, t) => { int R = Mathf.CeilToInt(r.half); for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= r.half * r.half) { int k = Index(p + new Vector2(i, j)); if (k < 0) continue; int x = k % GW, y = k / GW; if (cell[k] > 0) cell[k] = 3; else if (r.flat && x > 1 && y > 1 && x < GW - 2 && y < GH - 2 && Shore(x, y, 5) && Wall(Pos(k), 1.5f) >= 0.6f) { cell[k] = 3; bridge[k] = true; } } });
+        foreach (var r in roads.Where(r => !r.over || r.y != null && r.y.Min() > -0.1f && r.y.Min() < 0.3f)) Along(r, 1, (p, d, t) => { if (r.over && High(r, t) > 0.3f) return; int R = Mathf.CeilToInt(r.half); for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= r.half * r.half) { int k = Index(p + new Vector2(i, j)); if (k < 0) continue; int x = k % GW, y = k / GW; if (cell[k] > 0) cell[k] = 3; else if (r.flat && x > 1 && y > 1 && x < GW - 2 && y < GH - 2 && Shore(x, y, 5) && Wall(Pos(k), 1.5f) >= 0.6f) { cell[k] = 3; bridge[k] = true; } } });
         // 隧道引道是斜坡，走路和地面导航都绕开
         foreach (var r in decks) if (r.y.Min() < 0) Along(r, 1, (p, d, t) => { float y = High(r, t); if (y > -0.15f || Shut(r, t) || Soft(r, t)) return; int R = Mathf.CeilToInt(r.half); for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= r.half * r.half) { int k = Index(p + new Vector2(i, j)); if (k >= 0) cell[k] = 0; } });
+        // 电瓶车和人不能进的匝道口、隧道口：算路时绕开，不然会一直顶在那里
+        if (Dodge) foreach (var r in decks) if (r.y != null) Along(r, 1, (p, d, t) => { float y = Mathf.Abs(High(r, t)); if (y < 0.3f || y > 1.3f) return; float w = r.half + 0.8f; int R = Mathf.CeilToInt(w); for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= w * w) { int k = Index(p + new Vector2(i, j)); if (k >= 0) shy[k] = true; } });
         // 只保留和大马路连着的地方
         main = Biggest(k => cell[k] > 0, stand);
         for (int k = 0; k < cell.Length; k++) if (!main[k]) cell[k] = 0;
@@ -83,7 +89,7 @@ public class City
     void Special(Vector2 o)
     {
         var l = shops.Where(q => q.open && !q.food && q.street).OrderBy(q => (q.at - o).sqrMagnitude).ToList(); Shop Take(string n, Func<Shop, bool> ok) { var q = l.FirstOrDefault(ok) ?? l.FirstOrDefault(); if (q == null) return null; l.Remove(q); q.name = n; return q; }
-        bool Pile(Shop q, out Vector2 at) { var al = new Vector2(-q.n.y, q.n.x); foreach (float d in new[] { 17f, -17f, 14f, -14f, 20f, -20f }) { at = q.at + al * d + q.n * 1.2f; int k = Index(at); if (k >= 0 && cell[k] == 2 && !shops.Any(z => z.open && (z.at - q.at - al * d).magnitude < 1.5f && z.food) && Path(at, q.at) != null) return true; } at = q.at; return false; }
+        bool Pile(Shop q, out Vector2 at) { var al = new Vector2(-q.n.y, q.n.x); foreach (float d in new[] { 17f, -17f, 14f, -14f, 20f, -20f }) { at = q.at + al * d + q.n * 1.2f; int k = Index(at); if (k >= 0 && cell[k] == 2 && Kerb(at) > 0.9f && !shops.Any(z => z.open && (z.at - q.at - al * d).magnitude < 1.5f && z.food) && Path(at, q.at) != null) return true; } at = q.at; return false; }
         if (l.Count < 4) { market = Nowhere("四季果蔬批发"); store = Nowhere("好邻居便利店"); dealer = Nowhere("阿强车行"); agent = Nowhere("安居房产"); pile = market.at; return; } market = Take("四季果蔬批发", q => Pile(q, out pile)); store = Take("好邻居便利店", q => true); dealer = Take("阿强车行", q => (q.at - market.at).magnitude > 25); agent = Take("安居房产", q => (q.at - market.at).magnitude > 25 && (q.at - dealer.at).magnitude > 15);
         foreach (var q in l) if (q.name == "房产中介") q.name = "家电维修";
     }
@@ -106,7 +112,18 @@ public class City
 
     // ───── 红绿灯 ─────
     /// 靠得近的几个路口共用一组灯。axis 是主路方向（度），trim 是停止线要退多远
-    public class Signal { public int id; public float axis, off, trim; public int State(Vector2 d, float t) { float a = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg; bool main = Mathf.Abs(Mathf.DeltaAngle(a * 2, axis * 2)) < 90; float c = Mathf.Repeat(t + off + (main ? 0 : 17), 34); return c < 13 ? 2 : c < 15.5f ? 1 : 0; } }
+    /// 一圈的顺序：主路直行 → 主路左转 → 横路直行 → 横路左转，中间都有黄灯和全红。小路口没有左转箭头，左转跟着直行走
+    public class Signal
+    {
+        public int id; public float axis, off, trim; public bool arrow;
+        const float Go = 20, Amber = 3, Clear = 2, Turn = 8;
+        float Half => arrow ? Go + Amber + Clear + Turn + Amber + Clear : Go + Amber + Clear;
+        float At(Vector2 d, float t) { float a = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg; bool main = Mathf.Abs(Mathf.DeltaAngle(a * 2, axis * 2)) < 90; return Mathf.Repeat(t + off + (main ? 0 : Half), Half * 2); }
+        /// 2 绿 1 黄 0 红。turn 是要转的角度，左转为负
+        public int State(Vector2 d, float t, float turn = 0) { float c = At(d, t); if (arrow && turn < -40) c = Mathf.Repeat(c - (Go + Amber + Clear), Half * 2); return c < (arrow && turn < -40 ? Turn : Go) ? 2 : c < (arrow && turn < -40 ? Turn : Go) + Amber ? 1 : 0; }
+        /// 直行灯离变色还有几秒；黄灯不倒数
+        public int Left(Vector2 d, float t) { float c = At(d, t); return c < Go ? Mathf.CeilToInt(Go - c) : c < Go + Amber ? 0 : Mathf.CeilToInt(Half * 2 - c); }
+    }
     public readonly Dictionary<int, Signal> signals = new Dictionary<int, Signal>();
     public bool Link(Road r) => signals.TryGetValue(r.a, out var a) && signals.TryGetValue(r.b, out var b) && a.id == b.id;
     void Lights()
@@ -117,7 +134,7 @@ public class City
         foreach (int s in on)
         {
             if (!seen.Add(s)) continue; var set = new List<int> { s }; for (int i = 0; i < set.Count; i++) foreach (int o in on) if (!seen.Contains(o) && (At(o) - At(set[i])).magnitude < 34 && (At(o) - At(s)).magnitude < 160) { seen.Add(o); set.Add(o); }
-            Road big = null; int bk = s; foreach (int k in set) foreach (var r in deg[k]) if (big == null || r.cls < big.cls || r.cls == big.cls && r.len > big.len) { big = r; bk = k; } float axis = Head(big, bk); foreach (int k in set) signals[k] = new Signal { id = s, axis = axis, off = s * 7919 % 340 / 10f, trim = deg[k].Max(r => r.half) + 1.2f };
+            Road big = null; int bk = s; foreach (int k in set) foreach (var r in deg[k]) if (big == null || r.cls < big.cls || r.cls == big.cls && r.len > big.len) { big = r; bk = k; } float axis = Head(big, bk); bool multi = set.SelectMany(k => deg[k]).Count(r => r.cls < 4 && r.lanes >= 2) >= 3 && set.SelectMany(k => deg[k]).Where(r => r.cls < 4).All(r => r.lanes >= 2); foreach (int k in set) signals[k] = new Signal { id = s, axis = axis, off = s * 7919 % 340 / 10f, trim = deg[k].Max(r => r.half) + 1.2f, arrow = multi };
         }
     }
 
@@ -132,7 +149,7 @@ public class City
         }
         // 马路横穿的地方提前钻深一点；洞口附近最陡两成
         const float Steep = 0.2f; float Floor(int k) { float m = 9; if (r.y[0] > -0.1f) m = Mathf.Min(m, at[k] * Steep); if (r.y[n - 1] > -0.1f) m = Mathf.Min(m, (at[n - 1] - at[k]) * Steep); return -m; }
-        var low = new float[n]; for (int k = 0; k < n; k++) low[k] = Floor(k); foreach (var h in hit) for (int k = 0; k < n; k++) if (k > 0 && at[k - 1] < h.b && at[k] > h.a || k < n - 1 && at[k] < h.b && at[k + 1] > h.a) r.y[k] = Mathf.Max(low[k], Mathf.Min(r.y[k], -2.8f));
+        var low = new float[n]; for (int k = 0; k < n; k++) low[k] = Floor(k); foreach (var h in hit) for (int k = 0; k < n; k++) if (k > 0 && at[k - 1] < h.b && at[k] > h.a || k < n - 1 && at[k] < h.b && at[k + 1] > h.a) r.y[k] = Mathf.Min(r.y[k], Mathf.Max(low[k], -2.8f));   // 只许往深里挖，不许把本来更深的抬上来
         for (int k = 1; k < n; k++) r.y[k] = Mathf.Min(r.y[k], r.y[k - 1] + (at[k] - at[k - 1]) * Steep); for (int k = n - 2; k >= 0; k--) r.y[k] = Mathf.Min(r.y[k], r.y[k + 1] + (at[k + 1] - at[k]) * Steep);
         for (int k = 1; k < n; k++) { float m = (r.y[k] + r.y[k - 1]) / 2; r.lid[k] = m < Lid; foreach (var h in hit) if (at[k] > h.a && at[k - 1] < h.b) { if (m < -2.4f) r.lid[k] = true; else r.soft[k] = true; } }
     }
@@ -151,14 +168,77 @@ public class City
     /// 点投到路中线上：离中线多远、那里的桥面多高、中线上的点
     static float Project(Road r, Vector2 p, out float y, out Vector2 c) { float best = 1e9f; y = 0; c = p; for (int i = 1; i < r.p.Count; i++) { var d = r.p[i] - r.p[i - 1]; float t = Mathf.Clamp01(Vector2.Dot(p - r.p[i - 1], d) / Mathf.Max(0.01f, d.sqrMagnitude)); var q = r.p[i - 1] + d * t; float m = (p - q).sqrMagnitude; if (m < best) { best = m; c = q; y = Mathf.Lerp(r.y[i - 1], r.y[i], t); } } return Mathf.Sqrt(best); }
     static bool Around(Road r, Vector2 p, float m) => p.x > r.x0 - m && p.x < r.x1 + m && p.y > r.z0 - m && p.y < r.z1 + m;
+    /// 离最近的地面车道边还有多远，负数就是在车道里
+    // 路很多时逐条查太慢：每 32 米一格，记下附近有哪些路段。离路 6 米以外都算 99，用到它的地方只关心几米以内
+    Dictionary<int, List<(Road r, int i)>> verge; static int Cell32(float x, float y) => Mathf.FloorToInt(x / 32) * 4096 + Mathf.FloorToInt(y / 32);
+    void Verge()
+    {
+        var g = new Dictionary<int, List<(Road, int)>>(); foreach (var r in roads) { if (r.over && r.y == null) continue; float R = r.half + 6; for (int i = 1; i < r.p.Count; i++) { Vector2 a = Vector2.Min(r.p[i], r.p[i - 1]) - Vector2.one * R, b = Vector2.Max(r.p[i], r.p[i - 1]) + Vector2.one * R; for (int x = Mathf.FloorToInt(a.x / 32); x <= Mathf.FloorToInt(b.x / 32); x++) for (int y = Mathf.FloorToInt(a.y / 32); y <= Mathf.FloorToInt(b.y / 32); y++) { int k = x * 4096 + y; if (!g.TryGetValue(k, out var l)) g[k] = l = new List<(Road, int)>(); l.Add((r, i)); } } }
+        verge = g;
+    }
+    public float Kerb(Vector2 p, bool ramps = true) { float best = 99; if (!verge.TryGetValue(Cell32(p.x, p.y), out var l)) return best; foreach (var (r, i) in l) { if (r.over && (!ramps || Mathf.Min(r.y[i], r.y[i - 1]) > 4 || Mathf.Max(r.y[i], r.y[i - 1]) < -0.1f)) continue; var d = r.p[i] - r.p[i - 1]; float t = Mathf.Clamp01(Vector2.Dot(p - r.p[i - 1], d) / Mathf.Max(0.01f, d.sqrMagnitude)); best = Mathf.Min(best, (p - r.p[i - 1] - d * t).magnitude - r.half); } return best; }
+    /// 能放东西的人行道：离车道至少 pad 米，而且不是两条车道之间的窄缝。n 朝向马路，wide 是要求的人行道宽度
+    public bool Pavement(Vector2 p, Vector2 n, float pad, float wide)
+    {
+        if (Kerb(p) < pad) return false; for (float q = 0.5f; q <= wide; q += 0.5f) { int k = Index(p - n * q); if (k < 0 || cell[k] == 3 || Kerb(p - n * q) < 0.05f) return false; if (cell[k] == 0) break; }
+        var a = new Vector2(-n.y, n.x); foreach (float u in new[] { -1.6f, 1.6f }) { int k = Index(p + a * u); if (k < 0 || cell[k] == 3 || Kerb(p + a * u) < 0.05f) return false; } return true;
+    }
     /// 头顶有没有低于 top 的桥面，匝道下面不能放高东西
     public bool Roof(Vector2 p, float pad, float top) { foreach (var r in decks) if (r.y != null && Around(r, p, r.half + pad) && Project(r, p, out var y, out _) < r.half + pad && y > 0.05f && y < top) return true; return false; }
     /// 这里在 alt 高度附近有没有桥面
+    /// 隧道之间上下错开不够、互相插进去的地方（每 3 米查一次）：同一个岔口的，和不相干的交叉
+    public (int fork, int cross, string where) Pierce(Dictionary<string, (int n, float lo, float hi, string at)> all = null)
+    {
+        int a = 0, b = 0; string w = ""; foreach (var r in decks) if (r.y.Min() < -4) Along(r, 3, (p, d, t) =>
+        {
+            float y = High(r, t); if (y > -4) return; foreach (var q in decks) { if (q == r || !Around(q, p, q.half) || Project(q, p, out var o, out _) > q.half - 0.5f) continue; float up = Mathf.Abs(o - y); if (o > -4 || up < 0.35f || up > 4.9f) continue; bool kin = q.a == r.a || q.a == r.b || q.b == r.a || q.b == r.b; if (kin) a++; else b++; if (all != null) { string k = (kin ? "岔口 " : "交叉 ") + (r.a < q.a || r.a == q.a && r.b < q.b ? $"{r.a}-{r.b} / {q.a}-{q.b}" : $"{q.a}-{q.b} / {r.a}-{r.b}"); lock (all) { all.TryGetValue(k, out var z); all[k] = (z.n + 1, z.n == 0 ? up : Mathf.Min(z.lo, up), Mathf.Max(z.hi, up), z.at ?? $"({p.x + org.x:0},{p.y + org.y:0}) {y:0.0}/{o:0.0} 路长{r.len:0}/{q.len:0} 半宽{r.half:0.0}/{q.half:0.0}"); } } if (w == "") w = $"({p.x + org.x:0},{p.y + org.y:0}) {r.a}-{r.b} {y:0.0} / {q.a}-{q.b} {o:0.0}" + (kin ? " 岔口" : " 交叉"); }
+        }); return (a, b, w);
+    }
+    /// 查穿模：高架之间上下不够高的地方、楼插进桥面的地方（每 4 米查一次）
+    public (int decks, int houses) Clash()
+    {
+        int a = 0, b = 0; foreach (var r in decks) if (r.y.Max() > 2) Along(r, 4, (p, d, t) =>
+        {
+            if (Index(p) < 0) return; float y = High(r, t); if (y < 1) return; foreach (var q in decks) { if (q == r || q.a == r.a || q.a == r.b || q.b == r.a || q.b == r.b || !Around(q, p, q.half)) continue; if (Project(q, p, out var o, out _) > q.half - 0.5f || o < 0.5f) continue; float up = Mathf.Abs(o - y); if (up > 0.4f && up < 5.2f) { a++; continue; } if (up >= 5.2f) continue; for (int i = 1; i < q.p.Count; i++) { var e = q.p[i] - q.p[i - 1]; float L = e.magnitude; if (L < 0.1f) continue; var w = p - q.p[i - 1]; float s = Vector2.Dot(w, e) / L; if (s >= 0 && s <= L && Mathf.Abs(w.x * e.y - w.y * e.x) / L < q.half && Mathf.Abs(Vector2.Dot(e / L, d)) < 0.85f) { a++; break; } } }
+            foreach (var h in houses) { if (h.h < y - 1.5f) continue; var l = h.Local(p.x, p.y); if (Mathf.Abs(l.x) < h.w / 2 + r.half && Mathf.Abs(l.y) < h.d / 2 + r.half && (Mathf.Abs(l.x) < h.w / 2 + r.half * 0.7f && Mathf.Abs(l.y) < h.d / 2 + r.half * 0.7f)) { b++; break; } }
+        }); return (a, b);
+    }
+    /// 几条路在同一高度叠在一起时，由排在最前的那条负责画标线和灯
+    public bool Mine(Road r, Vector2 p, float alt) { foreach (var q in decks) { if (q == r) return true; if (Around(q, p, q.half) && Project(q, p, out var y, out _) < q.half && Mathf.Abs(y - alt) < 1.6f) return false; } return true; }
     public bool Deck(Vector2 p, float alt, float tol, out float h, Road not = null) { h = 0; float b = tol; bool ok = false; foreach (var r in decks) { if (r == not || !Around(r, p, r.half) || Project(r, p, out var y, out _) > r.half) continue; float e = Mathf.Abs(y - alt); if (e < b) { b = e; h = y; ok = true; } } return ok; }
     /// 从地面开上桥或开进洞：人在车道里、方向也顺着，才算进去了
     public bool Mouth(Vector2 p, Vector2 dir, out float h) { h = 0; float b = 0.9f; bool ok = false; foreach (var r in decks) { if (!Around(r, p, r.half)) continue; for (int i = 1; i < r.p.Count; i++) { if (Mathf.Min(Mathf.Abs(r.y[i]), Mathf.Abs(r.y[i - 1])) > 0.9f) continue; var d = r.p[i] - r.p[i - 1]; float L = d.magnitude; if (L < 0.01f) continue; d /= L; float t = Vector2.Dot(p - r.p[i - 1], d); if (t < 0 || t > L || Mathf.Abs(Vector2.Dot(d, dir)) < 0.8f || (p - r.p[i - 1] - d * t).magnitude > r.half - 0.7f) continue; float y = Mathf.Lerp(r.y[i - 1], r.y[i], t / L); if (Mathf.Abs(y) < b) { b = Mathf.Abs(y); h = y; ok = true; } } } return ok; }
     /// 护栏：把半径 rad 的车留在桥面里，返回朝里的法线
-    public Vector2 Rail(ref Vector2 p, float alt, float rad) { float b = 1e9f, y0 = 0; Vector2 to = p; foreach (var r in decks) { if (!Around(r, p, r.half + 6)) continue; float d = Project(r, p, out var y, out var c), over = d - (r.half - rad); if (Mathf.Abs(y - alt) > 1.5f) continue; if (over <= 0) return Vector2.zero; if (over < b) { b = over; y0 = y; to = c + (p - c) / d * (r.half - rad); } } if (b > 1e8f) return Vector2.zero; var n = (to - p).normalized; p = to; return n; }
+    public Vector2 Rail(ref Vector2 p, float alt, float rad) { float b = 1e9f, y0 = 0; Vector2 to = p, mid = p, dn = p; Road who = null; foreach (var r in decks) { if (!Around(r, p, r.half + 6)) continue; float d = Project(r, p, out var y, out var c), over = d - (r.half - rad); if (Mathf.Abs(y - alt) > 1.5f) continue; if (over <= 0) return Vector2.zero; if (over < b) { b = over; y0 = y; to = c + (p - c) / d * (r.half - rad); who = r; mid = c; dn = (p - c) / d; } } if (b > 1e8f || Joined(who, mid + dn * (who.half + 0.1f), dn, y0)) return Vector2.zero; var n = (to - p).normalized; p = to; return n; }
+    /// 这一点已经在另一条桥的车道里面了（不只是挨着边）：立护栏会拦在路中间
+    bool Within(Road r, Vector2 p, float y) { foreach (var o in decks) { if (o == r || !Around(o, p, o.half) || Project(o, p, out var h, out _) > o.half - 0.9f) continue; if (Mathf.Abs(h - y) < 1.2f) return true; } return false; }
+    /// 桥边 p 往外 n 一点点，是不是紧接着另一条差不多一样高的桥面（那里没有护栏，车可以直接开过去）
+    public bool Joined(Road r, Vector2 p, Vector2 n, float y) => Within(r, p, y) || Deck(p, y, 0.7f, out _, r) || Deck(p + n * 1.1f, y, 0.7f, out _, r);
+    /// 高架两边的护栏：画的和撞的用同一份。旁边紧挨着差不多高的桥面时断开，好让车汇入
+    public struct Bar { public Vector2 a, b; public float ya, yb; } readonly Dictionary<int, List<Bar>> bars = new Dictionary<int, List<Bar>>(); readonly Dictionary<(Road, int), List<Vector2>> fences = new Dictionary<(Road, int), List<Vector2>>(); static readonly List<Vector2> none = new List<Vector2>();
+    /// 第 i 段、q 侧（1 右 -1 左）哪几截有护栏，(从, 到) 是 0～1 的比例
+    public List<Vector2> Fence(Road r, int i, int q) => fences.TryGetValue((r, i * q), out var l) ? l : none;
+    public static Vector2 Miter(Road r, int k) { var e = k > 0 ? (r.p[k] - r.p[k - 1]).normalized : Vector2.zero; if (k < r.p.Count - 1) e += (r.p[k + 1] - r.p[k]).normalized; if (e.sqrMagnitude < 0.01f) e = k > 0 ? r.p[k] - r.p[k - 1] : r.p[k + 1] - r.p[k]; e.Normalize(); return new Vector2(e.y, -e.x); }
+    void Bars()
+    {
+        foreach (var r in decks) if (r.y.Min() >= 0) for (int i = 1; i < r.p.Count; i++)
+        {
+            float L = (r.p[i] - r.p[i - 1]).magnitude; if (L < 0.05f || Mathf.Max(r.y[i], r.y[i - 1]) <= 0.5f) continue; Vector2 sa = Miter(r, i - 1), sb = Miter(r, i); int n = Mathf.Max(1, Mathf.CeilToInt(L / 2));
+            foreach (int q in new[] { -1, 1 })
+            {
+                List<Vector2> l = null; int from = -1; Vector2 P(float f, float o) => Vector2.Lerp(r.p[i - 1] + sa * o * q, r.p[i] + sb * o * q, f);
+                for (int k = 0; k <= n; k++) { bool on = false; if (k < n) { float f = (k + 0.5f) / n, y = Mathf.Lerp(r.y[i - 1], r.y[i], f); on = y > 0.5f && !Joined(r, P(f, r.half + 0.1f), (P(f, r.half + 1) - P(f, r.half)).normalized, y); } if (on && from < 0) from = k; if (!on && from >= 0) { (l ??= new List<Vector2>()).Add(new Vector2(from / (float)n, k / (float)n)); from = -1; } }
+                if (l == null) continue; fences[(r, i * q)] = l; foreach (var s in l) { var b = new Bar { a = P(s.x, r.half - 0.12f), b = P(s.y, r.half - 0.12f), ya = Mathf.Lerp(r.y[i - 1], r.y[i], s.x), yb = Mathf.Lerp(r.y[i - 1], r.y[i], s.y) }; for (int x = Key(Mathf.Min(b.a.x, b.b.x) - 3); x <= Key(Mathf.Max(b.a.x, b.b.x) + 3); x++) for (int z = Key(Mathf.Min(b.a.y, b.b.y) - 3); z <= Key(Mathf.Max(b.a.y, b.b.y) + 3); z++) { int k = x * 1000 + z; if (!bars.TryGetValue(k, out var g)) bars[k] = g = new List<Bar>(); g.Add(b); } }
+            }
+        }
+    }
+    public string BarsNear(Vector2 p, float d) => bars.TryGetValue(Key(p.x) * 1000 + Key(p.y), out var l) ? string.Join(" ", l.Where(b => ((b.a + b.b) / 2 - p).magnitude < d + (b.b - b.a).magnitude / 2).Select(b => $"{b.a - p}→{b.b - p}高{b.ya:0.0}")) : "没有";
+    /// 把半径 rad 的一头推回护栏这一侧。哪一侧看车身中心 mid 在哪
+    public Vector2 Hem(ref Vector2 p, Vector2 mid, float alt, float rad)
+    {
+        var o = Vector2.zero; if (!bars.TryGetValue(Key(p.x) * 1000 + Key(p.y), out var l)) return o;
+        foreach (var b in l) { var d = b.b - b.a; float L = d.magnitude; if (L < 0.05f) continue; d /= L; float t = Vector2.Dot(p - b.a, d); if (t < -0.2f || t > L + 0.2f || Mathf.Abs(Mathf.Lerp(b.ya, b.yb, t / L) - alt) > 1.5f) continue; var n = new Vector2(d.y, -d.x); if (Vector2.Dot(mid - b.a, n) < 0) n = -n; float s = Vector2.Dot(p - b.a, n); if (s >= rad || s < -2.6f) continue; p += n * (rad - s); o = n; } return o;
+    }
     public static float High(Road r, float s) { if (r.y == null) return 0; for (int i = 1; i < r.p.Count; i++) { float L = (r.p[i] - r.p[i - 1]).magnitude; if (s <= L || i == r.p.Count - 1) return Mathf.Lerp(r.y[i - 1], r.y[i], L < 0.01f ? 0 : s / L); s -= L; } return 0; }
 
     /// 离某处最近的路边停车位置，yaw 是车头朝向
@@ -180,10 +260,11 @@ public class City
             for (float z = -R; z <= R; z++) for (float x = -R; x <= R; x++) { int k = Index(c + new Vector2(x, z)); if (k < 0 || cell[k] == 0) continue; float q = Wall(Pos(k), 1.5f); if (q < 0.6f) cell[k] = 0; else if (q < 1.5f && cell[k] == 2) cell[k] = 1; }
         }
         foreach (var s in shops.Where(s => s.street && !s.open && (s.at - pile).magnitude > s.width / 2 + 3)) { rng = Dice(s.wall.x, s.wall.y); var c = s.wall + s.n * 1.15f; float yaw = Mathf.Atan2(s.n.x, -s.n.y) + Mathf.PI; if (rng.NextDouble() < 0.75 && Free(s.wall + s.n * 3.2f) && Free(s.wall + s.n * 4) && !shops.Any(o => o.open && (o.at - c).magnitude < s.width / 2 + 1.2f) && !doors.Any(o => (o.at - c).magnitude < 4)) Put(c, yaw, s.width - 0.6f, 1.7f, 11); }
+        if (Port.Near(org)) { var x1 = Port.Out(1, 0) - Port.Out(0, 0); var z1 = Port.Out(0, 1) - Port.Out(0, 0); foreach (var q in Port.Bays) { if (!q.full) continue; var c = Port.Out(q.x, q.z) - org; var d = q.ax ? x1 : z1; int k = Index(c); if (k < 0 || cell[k] == 3 || cell[k] == 0) continue; Put(c, Mathf.Atan2(-d.x, d.y), 1.9f, 4.7f, 10); } }
         // 按绝对位置每 16 米一格，格里固定那几个候选车位
         const int G = 16; int n = 0; for (int gz = Mathf.CeilToInt((GZ0 + org.y) / G); (gz + 1) * G < GZ0 + GH + org.y; gz++) for (int gx = Mathf.CeilToInt((GX0 + org.x) / G); (gx + 1) * G < GX0 + GW + org.x; gx++) for (int k = 0; k < 4 && n < 80; k++)
         {
-            if (k == 0) { rng = new System.Random(unchecked(gx * 73856093 ^ gz * 19349663)); if (rng.NextDouble() > 0.10) break; } var c = new Vector2((gx + (float)rng.NextDouble()) * G - org.x, (gz + (float)rng.NextDouble()) * G - org.y); if (!Free(c)) continue; float best = 1e9f; House near = null; foreach (var h in houses) { float q = (new Vector2(h.x, h.z) - c).sqrMagnitude; if (q < best) { best = q; near = h; } }
+            if (k == 0) { rng = new System.Random(unchecked(gx * 73856093 ^ gz * 19349663)); if (rng.NextDouble() > 0.10) break; } var c = new Vector2((gx + (float)rng.NextDouble()) * G - org.x, (gz + (float)rng.NextDouble()) * G - org.y); if (!Free(c)) continue; if (Port.Near(org) && Port.Covers(c.x + org.x, c.y + org.y)) continue; float best = 1e9f; House near = null; foreach (var h in houses) { float q = (new Vector2(h.x, h.z) - c).sqrMagnitude; if (q < best) { best = q; near = h; } }
             if (near == null) break; float yaw = near.r + (rng.Next(2) == 0 ? 0 : Mathf.PI / 2); if (!Fits(c, yaw, 1.9f, 4.7f, 2.3f, false) || shops.Any(o => o.open && (o.at - c).magnitude < 7) || (pile - c).magnitude < 7 || doors.Any(o => (o.at - c).magnitude < 6)) continue; Put(c, yaw, 1.9f, 4.7f, 10); n++;
         }
     }
@@ -201,9 +282,37 @@ public class City
     public static Vector2 Pos(int k) => new Vector2(GX0 + k % GW + 0.5f, GZ0 + k / GW + 0.5f);
     public bool Free(Vector2 p) { int k = Index(p); return k >= 0 && cell[k] > 0; }
     public static void Along(Road r, float step, Action<Vector2, Vector2, float> f) { float t = 0; for (int i = 1; i < r.p.Count; i++) { var d = r.p[i] - r.p[i - 1]; float L = d.magnitude; if (L < 0.01f) continue; d /= L; for (float q = 0; q < L; q += step) f(r.p[i - 1] + d * q, d, t + q); t += L; } }
-    bool OnRoad(House h) { foreach (var r in roads) { bool dig = r.y != null && r.y.Min() < 0; if (r.over && !dig && h.h < 7) continue; float gap = r.over ? 0.8f : 2.2f; float R = (h.w + h.d) / 2 + r.half + 4; if (h.x < r.x0 - R || h.x > r.x1 + R || h.z < r.z0 - R || h.z > r.z1 + R) continue; bool hit = false; Along(r, 3, (p, d, t) => { if (hit || r.y != null && High(r, t) < Lid - 0.6f) return; var l = h.Local(p.x, p.y); if (Mathf.Abs(l.x) < h.w / 2 + r.half + gap && Mathf.Abs(l.y) < h.d / 2 + r.half + gap) hit = true; }); if (hit) return true; } return false; }
+    /// 先看远近再算桥面高度：长高架、长隧道每 3 米一个点，先算高度的话一个街区要多花几秒
+    static List<(float cost, float w, float d, float x, float z)> tries;
+    void Settle(ref House h, Func<House> make)
+    {
+        if (tries == null) { var l = new List<(float, float, float, float, float)>(); foreach (float w in new[] { 1, 0.94f, 0.88f, 0.82f, 0.74f, 0.66f }) foreach (float d in new[] { 1, 0.94f, 0.88f, 0.82f, 0.74f, 0.66f }) foreach (float e in new[] { 0, 1.5f, 3, 5, 8 }) for (int k = 0; k < (e == 0 ? 1 : 8); k++) l.Add(((1 - w * d) * 36 + e, w, d, Mathf.Cos(k * Mathf.PI / 4) * e, Mathf.Sin(k * Mathf.PI / 4) * e)); l.Sort((a, b) => a.Item1.CompareTo(b.Item1)); tries = l; }
+        foreach (var t in tries) { h = make(); h.w *= t.w; h.d *= t.d; h.x += t.x; h.z += t.z; if (!OnRoad(h, 0.4f)) return; } h = make(); h.w *= 0.66f; h.d *= 0.66f;
+    }
+    bool OnRoad(House h, float walk = 2.2f)
+    {
+        foreach (var r in roads)
+        {
+            if (r.over && r.y == null && h.h < 7) continue; float gap = r.over ? 1.7f : walk, R = (h.w + h.d) / 2 + r.half + 4; if (h.x < r.x0 - R || h.x > r.x1 + R || h.z < r.z0 - R || h.z > r.z1 + R) continue;
+            float t = 0, W = h.w / 2 + r.half + gap, D = h.d / 2 + r.half + gap;
+            for (int i = 1; i < r.p.Count; i++)
+            {
+                Vector2 a = r.p[i - 1], b = r.p[i], d = b - a; float L = d.magnitude; if (L < 0.01f) continue; d /= L;
+                if (Mathf.Max(a.x, b.x) > h.x - R && Mathf.Min(a.x, b.x) < h.x + R && Mathf.Max(a.y, b.y) > h.z - R && Mathf.Min(a.y, b.y) < h.z + R)
+                    for (float q = 0; q < L; q += 3)
+                    {
+                        var p = a + d * q; var l = h.Local(p.x, p.y); if (Mathf.Abs(l.x) >= W || Mathf.Abs(l.y) >= D) continue;
+                        if (r.y != null) { float y = High(r, t + q); if (y < Lid - 0.6f || y > 0 && h.h + 1.2f < y - 2) continue; } return true;
+                    }
+                t += L;
+            }
+        }
+        return false;
+    }
     public bool InWater(Vector2 p) { foreach (var w in water) { bool r = false; for (int i = 0, j = w.Length - 1; i < w.Length; j = i++) if ((w[i].y > p.y) != (w[j].y > p.y) && p.x < (w[j].x - w[i].x) * (p.y - w[i].y) / (w[j].y - w[i].y) + w[i].x) r = !r; if (r) return true; } return false; }
 
+    /// 这个点在空中 y 米高的地方，是不是在楼里，或者贴着头顶上另一层桥面
+    public bool Inside(Vector2 p, float y) { if (bucket.TryGetValue(Key(p.x) * 1000 + Key(p.y), out var l)) foreach (var h in l) { if (h.h + 0.5f < y) continue; var q = h.Local(p.x, p.y); if (Mathf.Abs(q.x) < h.w / 2 + 0.3f && Mathf.Abs(q.y) < h.d / 2 + 0.3f) return true; } foreach (var r in decks) if (Around(r, p, r.half) && Project(r, p, out var top, out _) < r.half && top > 2 && y > top - 2 && y < top + 0.2f) return true; return false; }
     /// 离最近的墙多远，超过 max 就返回 max；在楼里返回负数
     public float Wall(Vector2 p, float max, bool tall = false)
     {
@@ -234,39 +343,47 @@ public class City
     /// 树和灯柱：找路时绕开
     public void Block(Vector2 p, float r) { for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { int k = Index(p + new Vector2(i, j)); if (k < 0 || cell[k] == 0) continue; float d = (Pos(k) - p).magnitude; if (d < r + 0.6f) cell[k] = 0; else if (d < r + 1.3f) cell[k] = 1; } }
 
-    public bool Clear(Vector2 a, Vector2 b, bool road = false) { float L = (b - a).magnitude; for (float t = 0; t <= L; t += 0.5f) { int k = Index(Vector2.Lerp(a, b, t / Mathf.Max(L, 0.01f))); if (k < 0 || (road ? !drive[k] : cell[k] < 2)) return false; } return true; }
+    public bool Clear(Vector2 a, Vector2 b, bool road = false, bool foot = false) { float L = (b - a).magnitude; for (float t = 0; t <= L; t += 0.5f) { int k = Index(Vector2.Lerp(a, b, t / Mathf.Max(L, 0.01f))); if (k < 0 || (shy[k] || (road ? !drive[k] : cell[k] < 2 || foot && cell[k] == 3 && !Zebra.ContainsKey(k)))) return false; } return true; }
 
     /// 找路：马路最省力，贴墙最费力。找不到返回 null
-    public List<Vector2> Path(Vector2 from, Vector2 to, bool road = false)
+    /// 找路用的草稿纸，反复用；几条线程同时找路时各拿一份
+    class Desk { public readonly float[] cost = new float[GW * GH]; public readonly int[] back = new int[GW * GH], seen = new int[GW * GH], done = new int[GW * GH]; public int gen; public readonly Heap heap = new Heap(); }
+    static readonly System.Collections.Concurrent.ConcurrentBag<Desk> desks = new System.Collections.Concurrent.ConcurrentBag<Desk>();
+    /// 斑马线占哪些格子，各归哪组灯、那条路朝哪
+    Dictionary<int, (Signal g, Vector2 d)> zebra; public Dictionary<int, (Signal g, Vector2 d)> Zebra { get { if (zebra != null) return zebra; var z = new Dictionary<int, (Signal, Vector2)>(); var deg = new Dictionary<int, List<Road>>(); foreach (var r in roads) if (!r.over && r.y == null && r.cls < 5) foreach (int k in new[] { r.a, r.b }) { if (!deg.TryGetValue(k, out var l)) deg[k] = l = new List<Road>(); l.Add(r); }
+            foreach (var r in roads) if (!r.over && r.y == null && r.cls < 5 && r.len > 26) foreach (int e in new[] { 0, 1 }) { int nd = e == 0 ? r.a : r.b; var l = deg[nd]; if (l.Count < 3) continue; float tr = 0; foreach (var o in l) if (o != r) tr = Mathf.Max(tr, o.half); tr += 1.2f; signals.TryGetValue(nd, out var g); for (float u = tr + 0.2f; u < tr + 3.9f; u += 0.5f) { float at = e == 0 ? u : r.len - u; Vector2 p = r.p[0], d = Vector2.up; for (int q = 1; q < r.p.Count; q++) { var v = r.p[q] - r.p[q - 1]; float L = v.magnitude; if (L < 0.01f) continue; d = v / L; p = r.p[q - 1] + d * Mathf.Min(at, L); if (at <= L) break; at -= L; } var s = new Vector2(d.y, -d.x); for (float v = -r.half - 1; v <= r.half + 1; v += 0.5f) { int k = Index(p + s * v); if (k >= 0 && cell[k] == 3) z[k] = (g, e == 0 ? -d : d); } } }
+            return zebra = z; } }
+    public List<Vector2> Path(Vector2 from, Vector2 to, bool road = false, bool foot = false)
     {
-        int s = Snap(from, road), g = Snap(to, road); if (s < 0 || g < 0) return null; var cost = new Dictionary<int, float> { [s] = 0 }; var back = new Dictionary<int, int>(); var heap = new Heap(); var end = Pos(g); heap.Push(s, 0); var done = new HashSet<int>();
+        int s = Snap(from, road), g = Snap(to, road); if (s < 0 || g < 0) return null; if (!desks.TryTake(out var K)) K = new Desk(); K.gen++; var heap = K.heap; heap.Clear(); var cost = K.cost; var back = K.back; int gen = K.gen; var end = Pos(g); cost[s] = 0; K.seen[s] = gen; heap.Push(s, 0);
         while (heap.Count > 0)
         {
-            int k = heap.Pop(); if (!done.Add(k)) continue; if (k == g) break; float c0 = cost[k];
+            int k = heap.Pop(); if (K.done[k] == gen) continue; K.done[k] = gen; if (k == g) break; float c0 = cost[k];
             for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
             {
                 if (dx == 0 && dz == 0) continue; int q = k + dx + dz * GW; if (cell[q] == 0 || road && !drive[q] || dx != 0 && dz != 0 && (cell[k + dx] == 0 || cell[k + dz * GW] == 0)) continue;
-                float c = c0 + (dx != 0 && dz != 0 ? 1.4142f : 1) * (cell[q] == 3 ? 1 : cell[q] == 2 ? 1.12f : 2.2f); if (cost.TryGetValue(q, out var old) && old <= c) continue;
+                float c = c0 + (shy[q] ? 60 : 0) + (dx != 0 && dz != 0 ? 1.4142f : 1) * (cell[q] == 3 ? foot ? Zebra.ContainsKey(q) ? 1.2f : 7 : 1 : cell[q] == 2 ? 1.12f : 2.2f); if (K.seen[q] == gen && cost[q] <= c) continue; K.seen[q] = gen;
                 cost[q] = c; back[q] = k; heap.Push(q, c + (Pos(q) - end).magnitude);
             }
         }
-        if (!done.Contains(g)) return null; var p = new List<Vector2> { to }; for (int k = g; k != s; k = back[k]) p.Add(Pos(k)); p.Add(from); p.Reverse();
-        var o = new List<Vector2> { p[0] }; int at = 0; while (at < p.Count - 1) { int n = at + 1; for (int k = Mathf.Min(p.Count - 1, at + 45); k > at + 1; k -= 2) if (Clear(p[at], p[k], road)) { n = k; break; } o.Add(p[n]); at = n; }
+        if (K.done[g] != gen) { desks.Add(K); return null; } var p = new List<Vector2> { to }; for (int k = g; k != s; k = back[k]) p.Add(Pos(k)); desks.Add(K); p.Add(from); p.Reverse();
+        var o = new List<Vector2> { p[0] }; int at = 0; while (at < p.Count - 1) { int n = at + 1; for (int k = Mathf.Min(p.Count - 1, at + 45); k > at + 1; k -= 2) if (Clear(p[at], p[k], road, foot)) { n = k; break; } o.Add(p[n]); at = n; }
         return o;
     }
     public static float Length(List<Vector2> p) { float L = 0; for (int i = 1; i < p.Count; i++) L += (p[i] - p[i - 1]).magnitude; return L; }
     int Snap(Vector2 p, bool road = false) { int b = -1; float bd = 1e9f; int R = road ? 14 : 4; for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) { int k = Index(p + new Vector2(i, j)); if (k >= 0 && (road ? drive[k] : cell[k] > 0)) { float d = (Pos(k) - p).sqrMagnitude; if (d < bd) { bd = d; b = k; } } } return b; }
-    internal class Heap { readonly List<(float f, int k)> a = new List<(float, int)>(); public int Count => a.Count; public void Push(int k, float f) { a.Add((f, k)); int i = a.Count - 1; while (i > 0) { int p = (i - 1) / 2; if (a[p].f <= a[i].f) break; (a[p], a[i]) = (a[i], a[p]); i = p; } } public int Pop() { int r = a[0].k; a[0] = a[a.Count - 1]; a.RemoveAt(a.Count - 1); int i = 0; while (true) { int l = 2 * i + 1; if (l >= a.Count) break; if (l + 1 < a.Count && a[l + 1].f < a[l].f) l++; if (a[i].f <= a[l].f) break; (a[i], a[l]) = (a[l], a[i]); i = l; } return r; } }
+    internal class Heap { readonly List<(float f, int k)> a = new List<(float, int)>(); public int Count => a.Count; public void Clear() => a.Clear(); public void Push(int k, float f) { a.Add((f, k)); int i = a.Count - 1; while (i > 0) { int p = (i - 1) / 2; if (a[p].f <= a[i].f) break; (a[p], a[i]) = (a[i], a[p]); i = p; } } public int Pop() { int r = a[0].k; a[0] = a[a.Count - 1]; a.RemoveAt(a.Count - 1); int i = 0; while (true) { int l = 2 * i + 1; if (l >= a.Count) break; if (l + 1 < a.Count && a[l + 1].f < a[l].f) l++; if (a[i].f <= a[l].f) break; (a[i], a[l]) = (a[l], a[i]); i = l; } return r; } }
 
     void Places()
     {
         foreach (var h in houses)
         {
-            if (h.kind == 9) continue; var rng = Dice(h.x, h.z); int f = rng.Next(99), o = rng.Next(99), lane = rng.Next(99);
+            if (h.kind == 9 || h.kind == 8) continue; var rng = Dice(h.x, h.z); int f = rng.Next(99), o = rng.Next(99), lane = rng.Next(99);
             for (int side = 0; side < 4; side++)
             {
                 var n = side < 2 ? h.Dir(side == 0 ? 1 : -1, 0) : h.Dir(0, side == 2 ? 1 : -1); float W = side < 2 ? h.d : h.w, D = side < 2 ? h.w : h.d; var m = new Vector2(h.x, h.z) + n * D / 2; var along = new Vector2(-n.y, n.x);
                 if (Index(m + n * 2) < 0) continue; bool street = false; for (float q = 3; q < 13 && !street; q += 1) { int k = Index(m + n * q); if (k >= 0 && cell[k] == 3) street = true; if (k < 0 || cell[k] == 0) break; }
+                if (street && !Busy(m + n * 3)) street = false;
                 int cnt = Mathf.FloorToInt((W - 0.8f) / 5.2f); bool one = !street && rng.NextDouble() < 0.10;
                 if ((street || one) && cnt > 0 && h.h > 4.5f)
                 {

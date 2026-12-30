@@ -38,11 +38,11 @@ public partial class World
     {
         Material steel = Models.Mat("8D9498", 0.5f, 0, 0.5f), green = Models.Mat("0F6B45", 0.35f, 0.35f), blue = Models.Mat("1B4F93", 0.35f, 0.35f), rim = Models.Mat("E6E8E6", 0.3f, 0.4f); var s = new Vector2(d.y, -d.x); foreach (int q in new[] { -1, 1 }) props.Rod(steel, U(m + s * q * (w + 0.15f), y), U(m + s * q * (w + 0.15f), y + 7.3f), 0.15f, 0.13f, 8);
         foreach (float h in new[] { 5.9f, 7.2f }) props.Rod(steel, U(m - s * (w + 0.15f), y + h), U(m + s * (w + 0.15f), y + h), 0.07f, -1, 6); for (float x = -w; x < w; x += 1.3f) props.Rod(steel, U(m + s * x, y + 5.9f), U(m + s * (x + 0.65f), y + 7.2f), 0.035f, -1, 4).Rod(steel, U(m + s * (x + 0.65f), y + 7.2f), U(m + s * (x + 1.3f), y + 5.9f), 0.035f, -1, 4);
-        string[] txt = kind % 3 == 0 ? new[] { "出口 300米", "直行" } : kind % 3 == 1 ? new[] { "保持车距", "减速慢行" } : new[] { "靠右行驶", "前方汇入" }; for (int k = 0; k < 2; k++) { var o = m + s * (k == 0 ? 0.45f : -0.45f) * w - d * 0.16f; float W = Mathf.Min(3.8f, w * 0.8f); Slab(props, rim, o, y + 6.5f, -d, W + 0.12f, 1.62f, 0.05f); Slab(props, k == 0 ? green : blue, o - d * 0.03f, y + 6.5f, -d, W, 1.5f, 0.05f); var t = Signs.Text(txt[k], Mathf.Min(0.62f, (W - 0.4f) / txt[k].Length), Color.white, 1.1f, root); t.position = U(o - d * 0.075f, y + 6.5f); t.rotation = Quaternion.LookRotation(U(d)); }
+        string[] txt = kind % 3 == 0 ? new[] { "出口 300米", "直行" } : kind % 3 == 1 ? new[] { "保持车距", "减速慢行" } : new[] { "靠右行驶", "前方汇入" }; for (int k = 0; k < 2; k++) { var o = m + s * (k == 0 ? 0.45f : -0.45f) * w - d * 0.16f; float W = Mathf.Min(3.8f, w * 0.8f); Slab(props, rim, o, y + 6.5f, -d, W + 0.12f, 1.62f, 0.05f); Slab(props, k == 0 ? green : blue, o - d * 0.03f, y + 6.5f, -d, W, 1.5f, 0.05f); Sign(txt[k], Mathf.Min(0.62f, (W - 0.4f) / txt[k].Length), Color.white, 1.1f, U(o - d * 0.075f, y + 6.5f), Quaternion.LookRotation(U(d))); }
     }
 
     /// 刷在路面上的字，沿行车方向拉长，开车时看着才正常
-    void Paint(string v, Vector3 at, Vector2 d, float size, Color col, Quaternion turn) { var t = Signs.Text(v, size, col, 0.35f, root); t.position = at; t.rotation = turn; var k = t.localScale; k.y *= 2.1f; t.localScale = k; t.gameObject.layer = 4; }
+    void Paint(string v, Vector3 at, Vector2 d, float size, Color col, Quaternion turn) => Yard.Do(() => { var t = Signs.Text(v, size, col, 0.35f, root); t.position = at; t.rotation = turn; var k = t.localScale; k.y *= 2.1f; t.localScale = k; t.gameObject.layer = 4; });
     void RoadText(Road r, Vector2 p, Vector2 d, Vector2 s, float t, float t0, float t1, Material yellow)
     {
         if (r.cls > 3 || r.lanes < 2 || t1 - t0 < 60) return; bool bus = BusLane(r, t0, t1);
@@ -63,7 +63,7 @@ public partial class World
     /// 边线落进别的路面就不画；车道线只在别的路更优先时让开
     bool Under(List<Road> l, Road r, Vector2 p, bool edge)
     {
-        foreach (var q in l) { if (!edge && rank[q] > rank[r]) continue; float R = q.half - (edge ? 0.6f : 0.1f); if (p.x < q.x0 - R || p.x > q.x1 + R || p.y < q.z0 - R || p.y > q.z1 + R) continue; for (int i = 1; i < q.p.Count; i++) { var d = q.p[i] - q.p[i - 1]; float t = Vector2.Dot(p - q.p[i - 1], d) / Mathf.Max(0.01f, d.sqrMagnitude); if (t >= 0 && t <= 1 && (p - q.p[i - 1] - d * t).sqrMagnitude < R * R) return true; } }
+        foreach (var q in l) { if (!edge && rank[q] > rank[r]) continue; float R = q.half + (rank[q] < rank[r] ? 0.5f : edge ? -0.6f : -0.1f); if (p.x < q.x0 - R || p.x > q.x1 + R || p.y < q.z0 - R || p.y > q.z1 + R) continue; for (int i = 1; i < q.p.Count; i++) { var d = q.p[i] - q.p[i - 1]; float t = Vector2.Dot(p - q.p[i - 1], d) / Mathf.Max(0.01f, d.sqrMagnitude); if (t >= 0 && t <= 1 && (p - q.p[i - 1] - d * t).sqrMagnitude < R * R) return true; } }
         return false;
     }
     const int HN = 512; readonly float[] hi = new float[HN * HN]; Texture2D high;
